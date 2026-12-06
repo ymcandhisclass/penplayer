@@ -198,7 +198,8 @@ python tools/mpv_ipc_client.py --socket /userdisk/mpv.sock command loadfile /use
 
 - 兼容范围与差异见 [docs/MPV-COMPAT.md](docs/MPV-COMPAT.md)（Lua 脚本、`--wid`、截图命令不支持；`--volume/--mute` 只维护状态）
 - 也支持 `tcp://0.0.0.0:6600` 形式的 IPC（PenPlayer 扩展，方便跨机调试）
-- CI 里有 x86 冒烟测试：`tools/mpv_compat_test.py`（真实启动进程 + 真 JSON IPC 往返）
+- CI 里有 x86 冒烟测试：`tools/mpv_compat_test.py`（真实启动进程 + 真 JSON IPC 往返，含 `--start/--pause` 解析回归）
+- 普通模式（自己的 UI）也可以带 `--input-ipc-server=...` 被外部控制
 
 
 ## 6. 支持范围

@@ -365,7 +365,10 @@ Item {
                 if (playerItem.playbackState !== VideoPlayer.StoppedState && !page.subtitleLoaded)
                     Qt.callLater(page.maybeLoadSubtitle);
                 if (page.mpvBridge) {
-                    page.mpvBridge.reportProperty("pause", playerItem.playbackState !== VideoPlayer.PlayingState);
+                    if (playerItem.playbackState === VideoPlayer.PlayingState)
+                        page.mpvBridge.reportProperty("pause", false);
+                    else if (playerItem.playbackState === VideoPlayer.PausedState)
+                        page.mpvBridge.reportProperty("pause", true);
                     page.mpvBridge.reportProperty("core-idle", playerItem.playbackState === VideoPlayer.StoppedState);
                     if (!page.mpvReported)
                         Qt.callLater(page.tryReportMpvLoaded);

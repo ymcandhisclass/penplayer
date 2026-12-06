@@ -36,7 +36,10 @@ class Client:
 
     def read(self):
         while b"\n" not in self.buffer:
-            chunk = self.sock.recv(65536)
+            try:
+                chunk = self.sock.recv(65536)
+            except socket.timeout:
+                return None
             if not chunk:
                 return None
             self.buffer += chunk
@@ -58,10 +61,10 @@ class Client:
         while time.time() < deadline:
             message = self.read()
             if message is None:
-                raise RuntimeError("IPC 连接断开")
+                return None
             if "event" in message:
                 return message
-        raise TimeoutError("等待事件超时")
+        return None
 
     def close(self):
         try:
@@ -180,19 +183,21 @@ def main():
             time.sleep(0.3)
         checker.check("duration 可用", duration > 0, f"duration={duration}")
 
+        reply = client.command("set_property", "pause", False)
+        checker.check("set pause no 成功", reply.get("error") == "success", str(reply))
+        time.sleep(0.3)
         reply = client.command("set_property", "pause", True)
         checker.check("set pause yes 成功", reply.get("error") == "success", str(reply))
         deadline = time.time() + 3
         paused_event = None
         while time.time() < deadline:
             event = client.next_event(deadline)
+            if event is None:
+                break
             if event.get("name") == "pause" and event.get("data") is True:
                 paused_event = event
                 break
         checker.check("pause 属性变化事件", paused_event is not None, str(paused_event))
-
-        reply = client.command("set_property", "pause", False)
-        checker.check("set pause no 成功", reply.get("error") == "success", str(reply))
 
         reply = client.command("seek", 30, "absolute")
         checker.check("seek 成功", reply.get("error") == "success", str(reply))
