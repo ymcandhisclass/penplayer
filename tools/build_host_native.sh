@@ -22,4 +22,4 @@ g++ -std=c++17 -O2 -fPIC -Wall -I"$ROOT/src" -DPENPLAYER_VERSION="\"$VERSION\"" 
   -o "$OUT/penplayer"
 
 echo "built: $OUT/penplayer"
-"$OUT/penplayer" --mpv --version
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$OUT/penplayer" --mpv --version
