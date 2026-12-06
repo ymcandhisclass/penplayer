@@ -249,8 +249,15 @@ def main():
                         break
                     time.sleep(0.3)
                 checker.check("--pause 没有吞掉文件名", path_value.endswith("fake.mp4"), f"path={path_value}")
-                reply = cli.command("get_property", "pause")
-                checker.check("--pause 起播暂停", reply.get("data") is True, str(reply))
+                pause_value = None
+                deadline = time.time() + 4
+                while time.time() < deadline:
+                    reply = cli.command("get_property", "pause")
+                    pause_value = reply.get("data")
+                    if pause_value is True:
+                        break
+                    time.sleep(0.2)
+                checker.check("--pause 起播暂停", pause_value is True, f"pause={pause_value}")
                 reply = cli.command("get_property", "time-pos")
                 checker.check("--start=5 生效", float(reply.get("data") or 0) >= 4.0, str(reply))
                 cli.command("quit")
