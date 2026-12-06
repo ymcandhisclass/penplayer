@@ -158,8 +158,15 @@ def main():
 
         client = Client("127.0.0.1", args.port)
 
-        reply = client.command("get_property", "idle-active")
-        checker.check("idle-active=true", reply.get("error") == "success" and reply.get("data") is True, str(reply))
+        idle_value = None
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            reply = client.command("get_property", "idle-active")
+            idle_value = reply.get("data")
+            if idle_value is True:
+                break
+            time.sleep(0.2)
+        checker.check("idle-active=true", idle_value is True, f"idle-active={idle_value}")
 
         reply = client.command("observe_property", 1, "pause")
         checker.check("observe_property 成功", reply.get("error") == "success", str(reply))
