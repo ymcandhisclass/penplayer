@@ -1,0 +1,2 @@
+module FFmpegPlayer
+VideoPlayer 1.0 VideoPlayer.qml

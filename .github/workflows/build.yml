@@ -1,0 +1,145 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: penplayer-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_URL: https://github.com/Redbeanw44602/aarch64-linux-qt-5.15.2/releases/latest/download/aarch64-linux-qt-5.15.2.tar.gz
+  CROSS_TARGET: aarch64-linux-gnu.2.27
+  ENGINE_URL: https://github.com/Haikure/ffmpeg-player/releases/download/v1.0.6/FFmpegPlayer.zip
+  ENGINE_SHA256: ecb13443f704ff34272f25f8cc447bb4b90eaf0612ebec041ff9978905d0b413
+
+jobs:
+  # 1) 纯逻辑单测（Node 直接跑 qml/js/*.js）与 QML 交互验收（PyQt5 自带 Qt 5.15）
+  quality:
+    name: Logic & QML checks
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run JS unit tests
+        run: node tests/js/run_tests.mjs
+
+      - name: Install Qt runtime libs for offscreen QML
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            python3-pip libgl1 libegl1 libfontconfig1 libxkbcommon0 libdbus-1-3
+
+      - name: Install PyQt5 (ships Qt 5.15 QML runtime)
+        run: python3 -m pip install --user "PyQt5==5.15.11"
+
+      - name: QML interaction checks
+        run: python3 tools/qml_check.py --verbose
+
+  # 2) 交叉编译 aarch64（glibc 2.27）宿主程序，并打包引擎插件
+  build-aarch64:
+    name: Build aarch64 package
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install host build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            binutils curl file g++ make patch pkg-config qtbase5-dev-tools \
+            qtdeclarative5-dev-tools unzip zip
+
+      - name: Set up xmake
+        uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: latest
+
+      - name: Set up Zig
+        uses: goto-bus-stop/setup-zig@v2
+        with:
+          version: 0.15.2
+
+      - name: Download ARM64 Qt 5.15.2 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/aarch64-linux-qt-5.15.2.tar.gz"
+          extract="$RUNNER_TEMP/qt-sdk"
+          curl --fail --location --retry 3 --retry-delay 2 --output "$archive" "$QT_URL"
+          mkdir -p "$extract"
+          tar -xzf "$archive" -C "$extract"
+
+          qt_root="$extract"
+          [[ -f "$qt_root/bin/qmake.cpp" ]] || { echo 'Qt SDK does not contain bin/qmake.cpp' >&2; exit 1; }
+          ( cd "$qt_root/bin" && g++ -fmax-errors=1 -o qmake -D"PREFIX=\"$qt_root\"" qmake.cpp )
+          [[ -x "$qt_root/bin/qmake" ]] || { echo 'Failed to build host qmake' >&2; exit 1; }
+          [[ -x "$qt_root/bin/moc" ]] || { echo 'Qt moc missing' >&2; exit 1; }
+
+          echo "QT_ROOT=$qt_root" >> "$GITHUB_ENV"
+          echo "$qt_root/bin" >> "$GITHUB_PATH"
+          "$qt_root/bin/qmake" -query QT_VERSION
+          file "$qt_root/bin/moc"
+
+      - name: Fetch FFmpegPlayer plugin (pinned)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/engine
+          curl --fail --location --retry 3 --retry-delay 2 -o build/FFmpegPlayer.zip "$ENGINE_URL"
+          echo "$ENGINE_SHA256  build/FFmpegPlayer.zip" | sha256sum -c -
+          unzip -q build/FFmpegPlayer.zip -d build/engine
+          ls -l build/engine/FFmpegPlayer
+
+      - name: Configure cross build
+        shell: bash
+        run: |
+          set -euo pipefail
+          xmake f -c -p linux -a arm64-v8a -m release \
+            --toolchain=zigcc --cross="$CROSS_TARGET" --qt="$QT_ROOT" -y
+
+      - name: Build host binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          xmake -v -j"$(nproc)"
+          find build -maxdepth 6 -type f -name penplayer -print
+
+      - name: Verify binary architecture
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=$(find build -maxdepth 6 -type f -name penplayer | head -n 1)
+          file "$bin"
+          readelf -h "$bin" | grep -Fq 'AArch64'
+          readelf -d "$bin" | grep -o 'Shared library: \[[^]]*\]' | sort -u
+
+      - name: Package device bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          ENGINE_DIR="$GITHUB_WORKSPACE/build/engine/FFmpegPlayer" bash tools/package.sh "$GITHUB_WORKSPACE/build/package"
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: PenPlayer-aarch64
+          path: |
+            build/PenPlayer-*-aarch64.tar.gz
+            build/PenPlayer-*-aarch64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
