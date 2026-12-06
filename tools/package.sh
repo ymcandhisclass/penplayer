@@ -32,8 +32,10 @@ cp -a "$ROOT/packaging/run.sh" "$ROOT/packaging/install.sh" "$ROOT/packaging/uni
 chmod +x "$APP/run.sh" "$APP/install.sh" "$APP/uninstall.sh"
 printf '%s\n' "$VERSION" > "$APP/VERSION"
 cp "$ROOT/README.md" "$APP/docs/README.md" 2>/dev/null || true
-cp "$ROOT/docs/ACCEPTANCE.md" "$APP/docs/" 2>/dev/null || true
-cp "$ROOT/docs/FORMATS.md" "$APP/docs/" 2>/dev/null || true
+for doc in ACCEPTANCE.md FORMATS.md ARCHITECTURE.md DEVICE.md; do
+  [ -f "$ROOT/docs/$doc" ] && cp "$ROOT/docs/$doc" "$APP/docs/"
+done
+[ -f "$ROOT/LICENSE" ] && cp "$ROOT/LICENSE" "$APP/docs/"
 
 # 结构与架构断言，避免把坏包发出去
 [ -f "$APP/bin/penplayer" ] || { echo "缺少 penplayer" >&2; exit 1; }

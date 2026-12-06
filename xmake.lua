@@ -10,6 +10,8 @@ target("penplayer")
     set_kind("binary")
     add_rules("qt.quickapp")
     add_files("src/*.cpp")
+    -- 带 Q_OBJECT 的头文件必须作为 add_files 交给 qt.moc 规则处理
+    add_files("src/host.hpp")
     add_headerfiles("src/*.hpp")
     add_includedirs("src")
     add_defines('PENPLAYER_VERSION="' .. version .. '"')
