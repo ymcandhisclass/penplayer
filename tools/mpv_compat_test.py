@@ -166,6 +166,11 @@ def main():
             if idle_value is True:
                 break
             time.sleep(0.2)
+        if idle_value is not True:
+            diag = {}
+            for name in ("playlist-count", "playlist-pos", "path", "media-title", "pause", "core-idle"):
+                diag[name] = client.command("get_property", name).get("data")
+            print("  诊断:", diag)
         checker.check("idle-active=true", idle_value is True, f"idle-active={idle_value}")
 
         reply = client.command("observe_property", 1, "pause")
