@@ -50,4 +50,4 @@ ARCHIVE="$ROOT/build/PenPlayer-${VERSION}-aarch64.tar.gz"
 ( cd "$ROOT/build" && sha256sum "PenPlayer-${VERSION}-aarch64.tar.gz" > "PenPlayer-${VERSION}-aarch64.tar.gz.sha256" )
 echo "== 发布包 =="
 ls -l "$ARCHIVE" "$ARCHIVE.sha256"
-tar -tzf "$ARCHIVE" | head -n 30
+tar -tzf "$ARCHIVE" | head -n 30 || true

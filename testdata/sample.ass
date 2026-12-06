@@ -1,0 +1,16 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 800
+PlayResY: 254
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Noto Sans SC,16,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,1.6,0,2,12,12,14,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.50,0:00:03.00,Default,,0,0,0,,PenPlayer 字幕测试\NASS 原生渲染（含描边）
+Dialogue: 0,0:00:03.20,0:00:06.00,Default,,0,0,0,,这是 ASS 原生字幕\N不是 SRT 转换的
+Dialogue: 0,0:00:06.50,0:00:10.00,Default,,0,0,0,,{\c&H66C8FF&}颜色标签{\c&HFFFFFF&}也应该生效
