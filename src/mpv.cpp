@@ -652,7 +652,7 @@ void MpvBridge::handleMessage(Client *client, const QVariantMap &message) {
       if (percent) {
         Q_UNUSED(percent);
       } else if (relative) {
-        per_file_start_.insert(url, QVariant::fromValue(properties_.value("time-pos").toDouble() + start));
+        per_file_start_.insert(url, properties_.value("time-pos").toDouble() + start);
       } else {
         per_file_start_.insert(url, start);
       }
