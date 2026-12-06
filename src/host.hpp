@@ -64,6 +64,8 @@ class Host : public QObject {
   Q_INVOKABLE bool fileExists(const QString &path);
   Q_INVOKABLE void log(const QString &message);
   Q_INVOKABLE void quit();
+  // 硬解卡住时用软解重开：PENPLAYER_SOFT_RETRY 防止循环
+  Q_INVOKABLE bool restartWithSoftwareDecode();
 
  private:
   void detectMediaRoots();

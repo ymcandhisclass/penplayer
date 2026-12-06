@@ -5,9 +5,12 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QTimer>
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QTextCodec>
 #include <QUrl>
 #include <QDebug>
@@ -255,3 +258,26 @@ bool Host::fileExists(const QString &path) {
 void Host::log(const QString &message) { qInfo().noquote() << "[qml]" << message; }
 
 void Host::quit() { QCoreApplication::quit(); }
+
+bool Host::restartWithSoftwareDecode() {
+  if (qEnvironmentVariableIsSet("PENPLAYER_SOFT_RETRY")) {
+    qWarning() << "已经在软解重试中，不再递归重启";
+    return false;
+  }
+  const QStringList args = QCoreApplication::arguments();
+  if (args.isEmpty()) return false;
+  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+  env.insert(QStringLiteral("FFPLAYER_HWDEC"), QStringLiteral("0"));
+  env.insert(QStringLiteral("PENPLAYER_SOFT_RETRY"), QStringLiteral("1"));
+  const QString program = args.value(0);
+  const QStringList programArgs = args.mid(1);
+  qInfo().noquote() << "硬解异常，使用软解重新启动:" << program;
+  const bool started = QProcess::startDetached(program, programArgs, QDir::currentPath(), env);
+  if (started) {
+    // 给新进程一点时间窗口，再退出当前实例
+    QTimer::singleShot(400, QCoreApplication::instance(), []() { QCoreApplication::quit(); });
+  } else {
+    qWarning() << "软解重启失败";
+  }
+  return started;
+}

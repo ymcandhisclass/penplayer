@@ -77,6 +77,8 @@ Item {
         subTitle = "";
         subtitleLoaded = false;
         mpvReported = false;
+        stallSeconds = 0;
+        lastStallPos = -1;
 
         var headers = {};
         if (m.headers && typeof m.headers === "object") {
@@ -306,6 +308,35 @@ Item {
         seekPreview = -1;
     }
 
+    // 硬解失败/解码跟不上时的看门狗：8 秒没有画面就尝试软解重开
+    property int stallSeconds: 0
+    property real lastStallPos: -1
+    Timer {
+        id: stallTimer
+        interval: 1000
+        repeat: true
+        running: !page.mpvReported && (playerItem.loading || playerItem.buffering)
+        onTriggered: {
+            var pos = playerItem.position;
+            if (Math.abs(pos - page.lastStallPos) < 0.02) page.stallSeconds += 1;
+            else { page.stallSeconds = 0; page.lastStallPos = pos; }
+            if (page.stallSeconds === 8) {
+                stallTimer.stop();
+                var restarted = false;
+                // 只有 mpv 兼容模式（命令行带着文件）才能无状态重开；
+                // 检测到任何本地文件卡住都尝试一次软解（宿主侧有防重入标记）
+                if (page.mpvMode && page.media.local !== false && host && host.restartWithSoftwareDecode)
+                    restarted = host.restartWithSoftwareDecode();
+                if (!restarted) {
+                    page.statusHint = page.media.local !== false
+                        ? "解码跟不上：文件分辨率/编码可能不受支持"
+                        : "缓冲中，网络较慢…";
+                    page.statusHintTimer.restart();
+                }
+            }
+        }
+    }
+
     Timer {
         id: osdHideTimer
         interval: 3800
@@ -420,7 +451,15 @@ Item {
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: playerItem.loading ? "正在打开…" : "缓冲中 " + Math.round(page.duration > 0 ? playerItem.bufferProgress * 100 : 0) + "%"
+                    text: {
+                        if (playerItem.loading) return "正在打开…";
+                        if (page.stallSeconds >= 8 && page.media.local !== false)
+                            return page.mpvMode ? "硬解失败，正在切换软解重开…"
+                                                : "解码跟不上（该分辨率/编码可能不受支持）";
+                        if (page.stallSeconds >= 4 && playerItem.hardwareDecoding)
+                            return "硬解异常，准备切换软解…";
+                        return "缓冲中 " + Math.round(page.duration > 0 ? playerItem.bufferProgress * 100 : 0) + "%";
+                    }
                     color: Theme.textDim
                     font.family: Theme.fontFamily
                     font.pixelSize: 11
