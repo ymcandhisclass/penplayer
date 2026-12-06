@@ -63,15 +63,15 @@ void Host::setInitial(const QString &url, const QString &cookie, const QString &
 void Host::detectMediaRoots() {
   media_roots_.clear();
   const QStringList candidates = {
-      data_dir_ + "/media",
       "/userdisk/Music",
       "/userdisk/Video",
       "/userdisk/Videos",
       "/userdisk/Movies",
       "/userdisk/Download",
       "/userdisk/Downloads",
-      "/userdisk/PenPlayer/media",
       "/userdisk/Music/Download",
+      "/userdisk/PenPlayer/media",
+      data_dir_ + "/media",
       "/storage/emulated/0/Music",
       "/storage/emulated/0/Download",
   };
@@ -79,6 +79,7 @@ void Host::detectMediaRoots() {
   for (const QString &path : candidates) {
     if (dir.exists(path) && !media_roots_.contains(path)) media_roots_.append(path);
   }
+  if (media_roots_.isEmpty() && QFileInfo::exists("/userdisk")) media_roots_.append("/userdisk");
   if (media_roots_.isEmpty()) {
     // 开发/桌面环境兜底：用户家目录
     QString home = QDir::homePath();
