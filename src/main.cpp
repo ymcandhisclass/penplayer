@@ -1,4 +1,6 @@
 #include <QGuiApplication>
+#include <QImage>
+#include <QQuickWindow>
 #include <QDateTime>
 #include <cstdio>
 #include <QQmlApplicationEngine>
@@ -153,6 +155,9 @@ struct Options {
   int width = 0;
   int height = 0;
   int fullscreen = -1;  // -1 未指定
+  QString screenshot;   // 抓取自身窗口为 PNG（验收/排障用）
+  int screenshotDelay = 1500;
+  bool screenshotExit = false;
   bool showVersion = false;
   bool showHelp = false;
 };
@@ -197,6 +202,11 @@ Options parseOptions(int argc, char **argv) {
     }
     else if (key == "--windowed") options.fullscreen = 0;
     else if (key == "--fullscreen") options.fullscreen = 1;
+    else if (key == "--screenshot") nextValue(options.screenshot);
+    else if (key == "--screenshot-delay") {
+      nextValue(value);
+      options.screenshotDelay = value.toInt();
+    } else if (key == "--screenshot-exit") options.screenshotExit = true;
     else if (key == "--version" || key == "-v") options.showVersion = true;
     else if (key == "--help" || key == "-h") options.showHelp = true;
   }
@@ -217,6 +227,9 @@ void printHelp() {
       << "  --log-file <路径>   日志文件\n"
       << "  --width/--height    窗口尺寸（默认 800x254）\n"
       << "  --windowed          不使用全屏\n"
+      << "  --screenshot <文件> 启动后抓取自身窗口为 PNG（排障/自动化验收）\n"
+      << "  --screenshot-delay <毫秒>  截图延迟，默认 1500\n"
+      << "  --screenshot-exit   截图后退出\n"
       << "  --version / --help  版本与帮助\n";
 }
 
@@ -301,6 +314,27 @@ int main(int argc, char **argv) {
     return 2;
   }
   qInfo() << "QML 已加载，进入事件循环";
+
+  if (!options.screenshot.isEmpty()) {
+    QTimer::singleShot(options.screenshotDelay > 0 ? options.screenshotDelay : 1500, &engine,
+                       [&engine, options]() {
+                         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+                         if (!window) {
+                           qWarning() << "找不到窗口，无法截图";
+                           return;
+                         }
+                         const QImage image = window->grabWindow();
+                         if (image.isNull()) {
+                           qWarning() << "grabWindow() 返回空图";
+                         } else if (!image.save(options.screenshot)) {
+                           qWarning() << "截图保存失败:" << options.screenshot;
+                         } else {
+                           qInfo() << "截图已保存:" << options.screenshot << image.width() << "x"
+                                   << image.height();
+                         }
+                         if (options.screenshotExit) QCoreApplication::quit();
+                       });
+  }
 
   const int code = app.exec();
   qInfo() << "退出，code=" << code;

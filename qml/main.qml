@@ -221,7 +221,7 @@ Window {
 
     Connections {
         target: root
-        onToastTextChanged: {
+        function onToastTextChanged() {
             if (root.toastText.length > 0)
                 globalToast.opacity = 1;
         }

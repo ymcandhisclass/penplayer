@@ -60,7 +60,7 @@ Item {
         entries = result.entries;
         if (config) config.lastDir = cwd;
         statusText = entries.length + " 项";
-        pathScroll.position = 1;
+        pathFlick.contentX = Math.max(0, pathFlick.contentWidth - pathFlick.width);
     }
 
     function openEntry(entry) {
