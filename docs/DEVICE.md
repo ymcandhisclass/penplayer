@@ -143,6 +143,8 @@ Cookie 缺失、格式不在支持范围（见 `docs/FORMATS.md`）、证书校�
 卸载：  sh /userdisk/PenPlayer/uninstall.sh [--purge]
 回滚：  重启设备（不依赖任何系统分区改动）即可回到固件原状态
 部署：  电脑端 bash tools/deploy.sh <tar.gz>
+mpv 兼容：/userdisk/PenPlayer/bin/mpv <选项> <文件>  （详见 docs/MPV-COMPAT.md）
+IPC：   bin/mpv --input-ipc-server=/userdisk/mpv.sock --idle
 ```
 
 验收顺序建议：`install.sh` 校验 → `run.sh` 启动 → 日志出现「QML 已加载」→
