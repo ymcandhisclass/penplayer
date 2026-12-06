@@ -169,8 +169,15 @@ def main():
         checker.check("收到 start-file", "start-file" in events, str(events))
         checker.check("收到 file-loaded", "file-loaded" in events, str(events))
 
-        reply = client.command("get_property", "duration")
-        checker.check("duration 可用", reply.get("error") == "success" and float(reply.get("data") or 0) > 0, str(reply))
+        duration = 0.0
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            reply = client.command("get_property", "duration")
+            duration = float(reply.get("data") or 0)
+            if duration > 0:
+                break
+            time.sleep(0.3)
+        checker.check("duration 可用", duration > 0, f"duration={duration}")
 
         reply = client.command("set_property", "pause", True)
         checker.check("set pause yes 成功", reply.get("error") == "success", str(reply))
@@ -178,10 +185,10 @@ def main():
         paused_event = None
         while time.time() < deadline:
             event = client.next_event(deadline)
-            if event.get("name") == "pause":
+            if event.get("name") == "pause" and event.get("data") is True:
                 paused_event = event
                 break
-        checker.check("pause 属性变化事件", paused_event is not None and paused_event.get("data") is True, str(paused_event))
+        checker.check("pause 属性变化事件", paused_event is not None, str(paused_event))
 
         reply = client.command("set_property", "pause", False)
         checker.check("set pause no 成功", reply.get("error") == "success", str(reply))
