@@ -28,6 +28,7 @@ class Client:
         self.sock.settimeout(0.5)
         self.buffer = b""
         self.request_id = 0
+        self.event_queue = []
 
     def send(self, command, request_id=None):
         payload = {"command": command}
@@ -56,11 +57,16 @@ class Client:
             message = self.read()
             if message is None:
                 continue
+            if "event" in message:
+                self.event_queue.append(message)   # 命令等待期间的事件不能丢
+                continue
             if message.get("request_id") == rid:
                 return message
         raise TimeoutError(f"命令超时: {args[0]}")
 
     def next_event(self, deadline):
+        if self.event_queue:
+            return self.event_queue.pop(0)
         while time.time() < deadline:
             message = self.read()
             if message is None:
