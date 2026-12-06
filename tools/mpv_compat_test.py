@@ -24,7 +24,8 @@ STUB = os.path.join(ROOT, "tests", "stub")
 class Client:
     def __init__(self, host, port, timeout=5.0):
         self.sock = socket.create_connection((host, port), timeout=timeout)
-        self.sock.settimeout(timeout)
+        self.timeout = timeout
+        self.sock.settimeout(0.5)
         self.buffer = b""
         self.request_id = 0
 
@@ -49,19 +50,21 @@ class Client:
     def command(self, *args):
         self.request_id += 1
         rid = self.request_id
+        deadline = time.time() + self.timeout
         self.send(list(args), rid)
-        while True:
+        while time.time() < deadline:
             message = self.read()
             if message is None:
-                raise RuntimeError("IPC 连接断开")
+                continue
             if message.get("request_id") == rid:
                 return message
+        raise TimeoutError(f"命令超时: {args[0]}")
 
     def next_event(self, deadline):
         while time.time() < deadline:
             message = self.read()
             if message is None:
-                return None
+                continue
             if "event" in message:
                 return message
         return None
