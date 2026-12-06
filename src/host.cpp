@@ -272,7 +272,12 @@ bool Host::restartWithSoftwareDecode() {
   const QString program = args.value(0);
   const QStringList programArgs = args.mid(1);
   qInfo().noquote() << "硬解异常，使用软解重新启动:" << program;
-  const bool started = QProcess::startDetached(program, programArgs, QDir::currentPath(), env);
+  QProcess process;
+  process.setProcessEnvironment(env);
+  process.setProgram(program);
+  process.setArguments(programArgs);
+  process.setWorkingDirectory(QDir::currentPath());
+  const bool started = process.startDetached();
   if (started) {
     // 给新进程一点时间窗口，再退出当前实例
     QTimer::singleShot(400, QCoreApplication::instance(), []() { QCoreApplication::quit(); });
