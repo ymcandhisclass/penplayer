@@ -25,6 +25,8 @@ Item {
     property string zoomHint: ""
     property string statusHint: ""
     property string errorText: ""
+    property QtObject mpvBridge: null       // C++ mpv 兼容桥（没有就是普通模式）
+    property bool mpvReported: false        // 本轮打开是否已向 IPC 报过 file-loaded
 
     signal backRequested()
     signal toast(string text)
@@ -33,7 +35,9 @@ Item {
     readonly property bool loaded: playerItem.playbackState === VideoPlayer.PlayingState ||
                                    playerItem.playbackState === VideoPlayer.PausedState
     readonly property bool playing: playerItem.playbackState === VideoPlayer.PlayingState
-    readonly property bool audioMode: loaded && !playerItem.hasVideo
+    readonly property bool audioMode: (mpvBridge && mpvBridge.mpvMode && mpvBridge.forceAudioOnly) ||
+                                      (loaded && !playerItem.hasVideo)
+    readonly property bool mpvMode: mpvBridge !== null && mpvBridge.mpvMode
     readonly property real duration: playerItem.duration > 0 ? playerItem.duration : 0
     readonly property real positionNow: seekPreview >= 0 ? seekPreview : playerItem.position
     readonly property real seekSpan: config && config.seekSpan ? Ix.normalizedSeekSpan(config.seekSpan) : 60
@@ -72,19 +76,60 @@ Item {
         subCandidates = [];
         subTitle = "";
         subtitleLoaded = false;
+        mpvReported = false;
 
         var headers = {};
-        if (m.cookie && m.cookie.length > 0) headers["Cookie"] = m.cookie;
-        if (m.referer && m.referer.length > 0) headers["Referer"] = m.referer;
-        headers["User-Agent"] = (m.userAgent && m.userAgent.length > 0) ? m.userAgent : Net.buildHeaders({}).headers["User-Agent"];
+        if (m.headers && typeof m.headers === "object") {
+            for (var key in m.headers) {
+                if (m.headers[key] !== undefined && m.headers[key] !== null)
+                    headers[key] = m.headers[key];
+            }
+        } else {
+            if (m.cookie && m.cookie.length > 0) headers["Cookie"] = m.cookie;
+            if (m.referer && m.referer.length > 0) headers["Referer"] = m.referer;
+            if (m.userAgent && m.userAgent.length > 0) headers["User-Agent"] = m.userAgent;
+        }
+        if (!headers["User-Agent"])
+            headers["User-Agent"] = Net.buildHeaders({}).headers["User-Agent"];
 
         var audioUrl = m.audioUrl ? m.audioUrl : "";
+        // 设备可用内存经常不到 20MB：缩小缓存；网络首播不必等 30 秒缓冲
+        playerItem.cacheForwardBytes = 12 * 1024 * 1024;
+        playerItem.cacheBackwardBytes = 6 * 1024 * 1024;
+        playerItem.networkBufferSeconds = 8;
         var font = defaultSubFont();
         playerItem.subtitleFontFile = font.length > 0 ? "file://" + font : "";
         playerItem.subtitleFontScale = (config && config.subtitleScale) ? config.subtitleScale : 1.0;
         playerItem.subtitleDelay = (config && config.subtitleDelay) ? config.subtitleDelay : 0;
         playerItem.open(m.url, audioUrl, headers);
         restartOsdTimer();
+    }
+
+    // 向 mpv 兼容层汇报本轮媒体信息，并应用 --start/--pause/--sub-file
+    function reportMpvLoaded() {
+        if (!mpvBridge || !mpvBridge.mpvMode)
+            return;
+        var info = ({
+            duration: playerItem.duration,
+            width: playerItem.videoWidth,
+            height: playerItem.videoHeight,
+            hasVideo: playerItem.hasVideo,
+            title: page.media.title ? page.media.title : ""
+        });
+        mpvBridge.notifyFileLoaded(info);
+        var spec = mpvBridge.takeStartSpec();
+        if (spec.valid) {
+            var target = spec.percent ? playerItem.duration * spec.value / 100.0 : spec.value;
+            if (target > 0) playerItem.seek(target);
+        }
+        if (mpvBridge.wantsPauseOnLoad()) {
+            playerItem.pause();
+            mpvBridge.clearPauseOnLoad();
+        }
+        if (mpvBridge.subtitleFile && mpvBridge.subtitleFile.length > 0)
+            page.loadSubtitleFile(mpvBridge.subtitleFile);
+        else
+            page.maybeLoadSubtitle();
     }
 
     // ── 字幕 ────────────────────────────────────────────────
@@ -158,6 +203,14 @@ Item {
             if (path && path.length > 0)
                 subCandidates = host && host.findSubtitles ? host.findSubtitles(path) : [];
         }
+    }
+
+    function goBack() {
+        if (mpvMode) {
+            if (host && host.quit) host.quit();
+            return;
+        }
+        backRequested();
     }
 
     // ── 缩放 ────────────────────────────────────────────────
@@ -302,12 +355,27 @@ Item {
                 // 属性绑定与信号处理顺序不保证，这里延后一轮再读状态
                 if (playerItem.playbackState !== VideoPlayer.StoppedState && !page.subtitleLoaded)
                     Qt.callLater(page.maybeLoadSubtitle);
+                if (page.mpvBridge) {
+                    page.mpvBridge.reportProperty("pause", playerItem.playbackState !== VideoPlayer.PlayingState);
+                    page.mpvBridge.reportProperty("core-idle", playerItem.playbackState === VideoPlayer.StoppedState);
+                    if (!page.mpvReported && page.loaded) {
+                        page.mpvReported = true;
+                        Qt.callLater(page.reportMpvLoaded);
+                    }
+                }
             }
             onErrorOccurred: {
                 page.errorText = error;
                 page.setOsdVisible(true);
+                if (page.mpvBridge) page.mpvBridge.notifyError(error);
             }
-            onEndOfMedia: page.setOsdVisible(true)
+            onEndOfMedia: {
+                page.setOsdVisible(true);
+                if (page.mpvBridge) page.mpvBridge.notifyEnded("eof");
+            }
+            onPositionChanged: {
+                if (page.mpvBridge) page.mpvBridge.reportProperty("time-pos", playerItem.position);
+            }
         }
 
         // 等待/缓冲提示
@@ -355,6 +423,16 @@ Item {
                     font.pixelSize: 10
                 }
             }
+        }
+
+        // mpv 模式空闲等待
+        Text {
+            anchors.centerIn: parent
+            visible: page.mpvMode && !page.loaded && page.errorText.length === 0 && !playerItem.loading
+            text: "mpv 兼容模式：等待外部 loadfile / 播放列表"
+            color: Theme.textFaint
+            font.family: Theme.fontFamily
+            font.pixelSize: 12
         }
 
         // 错误提示
@@ -638,7 +716,7 @@ Item {
                 IconButton { icon: "forward"; label: "+10"; size: 30; iconSize: 13; onClicked: page.seekBy(10) }
                 IconButton { icon: "speed"; label: Ix.speedLabel(playerItem.playbackRate); size: 30; iconSize: 13; onClicked: page.cycleSpeed() }
                 Item { width: 40; height: 1 }
-                IconButton { icon: "back"; label: "返回"; size: 30; iconSize: 13; subtle: true; onClicked: page.backRequested() }
+                IconButton { icon: "back"; label: "返回"; size: 30; iconSize: 13; subtle: true; onClicked: page.goBack() }
             }
         }
     }
@@ -672,7 +750,7 @@ Item {
                     size: 30
                     iconSize: 16
                     subtle: true
-                    onClicked: page.backRequested()
+                    onClicked: page.goBack()
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
@@ -949,4 +1027,47 @@ Item {
         }
     }
 
+
+    Connections {
+        target: page.mpvBridge
+        ignoreUnknownSignals: true
+
+        function onActionLoad(url, audioUrl, headers, startSeconds) {
+            page.openMedia({
+                url: url,
+                audioUrl: audioUrl,
+                headers: headers,
+                title: (page.mpvBridge && page.mpvBridge.title && page.mpvBridge.title.length > 0)
+                       ? page.mpvBridge.title : Net.displayNameFromUrl(url),
+                local: Net.isLocalUrl(url),
+                path: (page.host ? page.host.pathFromUrl(url) : "")
+            });
+        }
+        function onActionPause(paused) {
+            if (paused) playerItem.pause();
+            else playerItem.play();
+        }
+        function onActionSeek(seconds) {
+            if (page.loaded) playerItem.seek(Math.max(0, Math.min(page.duration, seconds)));
+        }
+        function onActionSetSpeed(speed) {
+            playerItem.playbackRate = speed;
+        }
+        function onActionSetSubtitle(path) {
+            page.loadSubtitleFile(path);
+        }
+        function onActionSetSubtitleDelay(delay) {
+            playerItem.subtitleDelay = delay;
+        }
+        function onActionSetSubVisibility(visible) {
+            playerItem.subtitlesEnabled = visible;
+        }
+        function onActionStop() {
+            page.stop();
+            page.errorText = "";
+        }
+        function onActionQuit(code) {
+            if (page.host && page.host.quit) page.host.quit();
+        }
+    }
 }

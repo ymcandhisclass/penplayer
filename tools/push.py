@@ -14,7 +14,7 @@ import urllib.request
 
 LOCAL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_REPO = "ymcandhisclass/penplayer"
-SKIP_DIRS = {".git", "build", "vendor", "__pycache__", ".pytest_cache", ".idea"}
+SKIP_DIRS = {".git", "build", "vendor", "dist", "testdata", "__pycache__", ".pytest_cache", ".idea", "logs"}
 SKIP_EXT = {".pyc", ".log"}
 BINARY_HINT = {".png", ".jpg", ".jpeg", ".ttf", ".otf", ".so", ".zip", ".gz"}
 

@@ -281,6 +281,15 @@ Item {
                 iconSize: 12
                 onClicked: page.clearNetworkFields()
             }
+            IconButton {
+                icon: "close"
+                size: 28
+                iconSize: 14
+                subtle: true
+                onClicked: {
+                    if (host && host.quit) host.quit();
+                }
+            }
         }
     }
 

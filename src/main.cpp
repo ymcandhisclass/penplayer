@@ -18,6 +18,7 @@
 #include <QDebug>
 
 #include "host.hpp"
+#include "mpv.hpp"
 
 #ifndef PENPLAYER_VERSION
 #define PENPLAYER_VERSION "dev"
@@ -242,6 +243,28 @@ int main(int argc, char **argv) {
   QCoreApplication::setOrganizationName("PenPlayer");
   QCoreApplication::setApplicationVersion(PENPLAYER_VERSION);
 
+  const bool mpvMode = looksLikeMpvInvocation(argc, argv);
+  MpvOptions mpvOptions;
+  if (mpvMode) {
+    QStringList mpvArgs;
+    for (int i = 1; i < argc; ++i) {
+      const QString arg = QString::fromLocal8Bit(argv[i]);
+      if (arg == "--mpv" || arg == "--mpv-compat") continue;
+      mpvArgs << arg;
+    }
+    mpvOptions = parseMpvOptions(mpvArgs);
+    if (mpvOptions.warnings.contains(QStringLiteral("__version__"))) {
+      QTextStream(stdout) << "mpv " << PENPLAYER_VERSION << " (PenPlayer mpv-compat)\n";
+      return 0;
+    }
+    for (const QString &warning : mpvOptions.warnings) qWarning().noquote() << "mpv-compat:" << warning;
+    if (mpvOptions.files.isEmpty() && !mpvOptions.idle && mpvOptions.ipcServer.isEmpty()) {
+      QTextStream(stderr) << "mpv: 没有输入文件（也没有 --idle / --input-ipc-server）\n";
+      return 2;
+    }
+  }
+
+  // 内部选项（--qml/--log-file/--data-dir 等）两种模式都解析，未知选项忽略
   const Options options = parseOptions(argc, argv);
   if (options.showVersion) {
     QTextStream(stdout) << PENPLAYER_VERSION << "\n";
@@ -285,7 +308,13 @@ int main(int argc, char **argv) {
   if (media.isEmpty()) media = qEnvironmentVariable("PENPLAYER_MEDIA");
   QString subtitle = options.subtitle;
   if (subtitle.isEmpty()) subtitle = qEnvironmentVariable("PENPLAYER_SUB");
-  host.setInitial(url, readCookieSpec(cookie), referer, media, subtitle);
+  if (mpvMode) {
+    const QString firstFile = mpvOptions.files.value(0);
+    referer = mpvOptions.referer;
+    host.setInitial(firstFile, mpvOptions.cookie, referer, QString(), mpvOptions.subtitleFile);
+  } else {
+    host.setInitial(url, readCookieSpec(cookie), referer, media, subtitle);
+  }
 
   int width = options.width > 0 ? options.width : qEnvironmentVariableIntValue("PENPLAYER_WIDTH");
   int height = options.height > 0 ? options.height : qEnvironmentVariableIntValue("PENPLAYER_HEIGHT");
@@ -305,7 +334,16 @@ int main(int argc, char **argv) {
   }
   engine.addImportPath(qmlDir + "/modules");
   engine.addImportPath(appDir + "/qml/modules");
+  // 非 mpv 模式也允许用 --input-ipc-server 被外部控制
+  if (!mpvMode) {
+    for (int i = 1; i < argc; ++i) {
+      const QString arg = QString::fromLocal8Bit(argv[i]);
+      if (arg.startsWith("--input-ipc-server=")) mpvOptions.ipcServer = arg.mid(19);
+    }
+  }
+  auto *bridge = new MpvBridge(mpvOptions, mpvMode, &engine);
   engine.rootContext()->setContextProperty("host", &host);
+  engine.rootContext()->setContextProperty("mpv", bridge);
 
   const QString mainQml = qmlDir + "/main.qml";
   engine.load(QUrl::fromLocalFile(mainQml));
@@ -314,6 +352,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   qInfo() << "QML 已加载，进入事件循环";
+  if (!bridge->startIpc()) qWarning() << "mpv IPC 启动失败";
 
   if (!options.screenshot.isEmpty()) {
     QTimer::singleShot(options.screenshotDelay > 0 ? options.screenshotDelay : 1500, &engine,

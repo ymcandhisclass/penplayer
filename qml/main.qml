@@ -9,9 +9,13 @@ import "js/net.js" as Net
 Window {
     id: root
     visible: true
-    width: host && host.screenWidth > 0 ? host.screenWidth : 800
-    height: host && host.screenHeight > 0 ? host.screenHeight : 254
-    color: Theme.bg
+    // 设备可见区域 800x254；合成器若把全屏表面放大到 800x480，
+    // 只把 UI 容器固定在左上角 800x254，其余区域保持黑色。
+    readonly property int uiWidth: host && host.screenWidth > 0 ? host.screenWidth : 800
+    readonly property int uiHeight: host && host.screenHeight > 0 ? host.screenHeight : 254
+    width: uiWidth
+    height: uiHeight
+    color: "#000000"
     title: "PenPlayer"
     visibility: host && host.windowFullscreen ? Window.FullScreen : Window.Windowed
 
@@ -35,6 +39,8 @@ Window {
     property string versionText: host && host.version ? host.version : "dev"
     // 子页面里也有名为 host 的属性，这里先存到 root 上，避免子组件作用域遮蔽
     property QtObject hostRef: host
+    // mpv 兼容桥（C++ 注入；测试环境里可能不存在）
+    property QtObject mpvRef: (typeof mpv !== "undefined") ? mpv : null
 
     function defaultConfig() {
         return ({
@@ -145,6 +151,11 @@ Window {
     Component.onCompleted: {
         if (host && host.loadConfig)
             config = normalizeConfig(host.loadConfig());
+        if (mpvRef && mpvRef.mpvMode) {
+            route = "player";
+            mpvRef.beginInitial();
+            return;
+        }
         if (host && host.initialUrl && host.initialUrl.length > 0) {
             if (Net.isNetworkUrl(host.initialUrl))
                 openNetwork(host.initialUrl, host.initialCookie, host.initialReferer,
@@ -164,27 +175,45 @@ Window {
         playerPage.stop();
     }
 
-    Pages.HomePage {
-        id: homePage
-        objectName: "homePage"
-        anchors.fill: parent
-        visible: root.route === "home"
-        host: root.hostRef
-        config: root.config
-        onOpenLocal: root.openLocal(path, title)
-        onOpenNetwork: root.openNetwork(url, cookie, referer, userAgent, title)
-        onConfigEdited: root.saveConfig()
+    // 固件 UI 是 800x254 画布居中显示在 800x480 输出里（上下黑边），这里保持同样布局
+    Item {
+        id: uiRoot
+        objectName: "uiRoot"
+        x: Math.round((root.width - root.uiWidth) / 2)
+        y: Math.round((root.height - root.uiHeight) / 2)
+        width: root.uiWidth
+        height: root.uiHeight
+        clip: true
+
+        Pages.HomePage {
+            id: homePage
+            objectName: "homePage"
+            anchors.fill: parent
+            visible: root.route === "home"
+            host: root.hostRef
+            config: root.config
+            onOpenLocal: root.openLocal(path, title)
+            onOpenNetwork: root.openNetwork(url, cookie, referer, userAgent, title)
+            onConfigEdited: root.saveConfig()
+        }
+
+        Pages.PlayerPage {
+            id: playerPage
+            objectName: "playerPage"
+            anchors.fill: parent
+            visible: root.route === "player"
+            host: root.hostRef
+            config: root.config
+            mpvBridge: root.mpvRef
+            onBackRequested: root.goBack()
+            onToast: root.showToast(text)
+        }
     }
 
-    Pages.PlayerPage {
-        id: playerPage
-        objectName: "playerPage"
-        anchors.fill: parent
-        visible: root.route === "player"
-        host: root.hostRef
-        config: root.config
-        onBackRequested: root.goBack()
-        onToast: root.showToast(text)
+    // 外部（IPC loadfile 等）要求播放时切到播放页
+    Connections {
+        target: root.mpvRef
+        onActionLoad: root.route = "player"
     }
 
     // 全局轻提示

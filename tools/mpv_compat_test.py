@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""mpv 兼容层验收：启动宿主（mpv 模式 + TCP IPC），用 JSON IPC 跑一遍关键命令。
+
+用法：
+    python tools/mpv_compat_test.py build/host-native/penplayer [--qml qml]
+    python tools/mpv_compat_test.py build/host-native/penplayer --tcp 127.0.0.1:6601
+
+只依赖标准库；用 tests/stub 里的 FFmpegPlayer 替身，所以 x86 上也能跑。
+"""
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STUB = os.path.join(ROOT, "tests", "stub")
+
+
+class Client:
+    def __init__(self, host, port, timeout=5.0):
+        self.sock = socket.create_connection((host, port), timeout=timeout)
+        self.sock.settimeout(timeout)
+        self.buffer = b""
+        self.request_id = 0
+
+    def send(self, command, request_id=None):
+        payload = {"command": command}
+        if request_id is not None:
+            payload["request_id"] = request_id
+        self.sock.sendall(json.dumps(payload).encode() + b"\n")
+
+    def read(self):
+        while b"\n" not in self.buffer:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                return None
+            self.buffer += chunk
+        line, self.buffer = self.buffer.split(b"\n", 1)
+        return json.loads(line.decode())
+
+    def command(self, *args):
+        self.request_id += 1
+        rid = self.request_id
+        self.send(list(args), rid)
+        while True:
+            message = self.read()
+            if message is None:
+                raise RuntimeError("IPC 连接断开")
+            if message.get("request_id") == rid:
+                return message
+
+    def next_event(self, deadline):
+        while time.time() < deadline:
+            message = self.read()
+            if message is None:
+                raise RuntimeError("IPC 连接断开")
+            if "event" in message:
+                return message
+        raise TimeoutError("等待事件超时")
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+class Checker:
+    def __init__(self):
+        self.passed = 0
+        self.failed = []
+
+    def check(self, name, condition, detail=""):
+        if condition:
+            self.passed += 1
+            print(f"  ok   {name}")
+        else:
+            self.failed.append(f"{name} {detail}")
+            print(f"  FAIL {name} {detail}")
+
+    def summary(self):
+        print()
+        if self.failed:
+            print(f"✗ mpv 兼容层测试失败：{len(self.failed)} 项 / 共 {self.passed + len(self.failed)}")
+            for item in self.failed:
+                print("   - " + item)
+            return 1
+        print(f"✓ mpv 兼容层测试通过：{self.passed} 项")
+        return 0
+
+
+def wait_port(host, port, timeout=15.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            socket.create_connection((host, port), timeout=0.5).close()
+            return True
+        except OSError:
+            time.sleep(0.2)
+    return False
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binary")
+    parser.add_argument("--qml", default=os.path.join(ROOT, "qml"))
+    parser.add_argument("--port", type=int, default=6601)
+    parser.add_argument("--keep-log", action="store_true")
+    args = parser.parse_args()
+
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+    checker = Checker()
+    log_path = tempfile.mktemp(prefix="penplayer-mpv-", suffix=".log")
+    env = dict(os.environ)
+    env.update({
+        "QT_QPA_PLATFORM": "offscreen",
+        "QT_QUICK_BACKEND": "software",
+        "QML2_IMPORT_PATH": STUB,
+    })
+    cmd = [
+        args.binary, "--mpv", "--idle",
+        "--input-ipc-server", f"tcp://127.0.0.1:{args.port}",
+        "--qml", args.qml,
+        "--log-file", log_path,
+    ]
+    print("启动:", " ".join(cmd))
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    try:
+        if not wait_port("127.0.0.1", args.port):
+            print("✗ IPC 端口未就绪")
+            out = proc.stdout.read() if proc.stdout else ""
+            print(out[-3000:])
+            return 1
+
+        client = Client("127.0.0.1", args.port)
+
+        reply = client.command("get_property", "idle-active")
+        checker.check("idle-active=true", reply.get("error") == "success" and reply.get("data") is True, str(reply))
+
+        reply = client.command("observe_property", 1, "pause")
+        checker.check("observe_property 成功", reply.get("error") == "success", str(reply))
+        event = client.next_event(time.time() + 3)
+        checker.check("observe 立即推送当前值",
+                      event.get("event") == "property-change" and event.get("id") == 1 and event.get("data") is False,
+                      str(event))
+
+        fake_media = os.path.join(ROOT, "tests", "stub", "fake.mp4")
+        reply = client.command("loadfile", fake_media, "replace")
+        checker.check("loadfile 返回 success", reply.get("error") == "success", str(reply))
+
+        events = []
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            event = client.next_event(deadline)
+            events.append(event.get("event"))
+            if event.get("event") == "file-loaded":
+                break
+        checker.check("收到 start-file", "start-file" in events, str(events))
+        checker.check("收到 file-loaded", "file-loaded" in events, str(events))
+
+        reply = client.command("get_property", "duration")
+        checker.check("duration 可用", reply.get("error") == "success" and float(reply.get("data") or 0) > 0, str(reply))
+
+        reply = client.command("set_property", "pause", True)
+        checker.check("set pause yes 成功", reply.get("error") == "success", str(reply))
+        deadline = time.time() + 3
+        paused_event = None
+        while time.time() < deadline:
+            event = client.next_event(deadline)
+            if event.get("name") == "pause":
+                paused_event = event
+                break
+        checker.check("pause 属性变化事件", paused_event is not None and paused_event.get("data") is True, str(paused_event))
+
+        reply = client.command("set_property", "pause", False)
+        checker.check("set pause no 成功", reply.get("error") == "success", str(reply))
+
+        reply = client.command("seek", 30, "absolute")
+        checker.check("seek 成功", reply.get("error") == "success", str(reply))
+        time.sleep(0.6)
+        reply = client.command("get_property", "time-pos")
+        position = float(reply.get("data") or 0)
+        checker.check("seek 后 time-pos≈30", abs(position - 30.0) < 3.0, f"time-pos={position}")
+
+        reply = client.command("set_property", "speed", 1.5)
+        checker.check("set speed 成功", reply.get("error") == "success", str(reply))
+
+        reply = client.command("observe_property", 2, "not-a-property")
+        checker.check("未知属性返回 property not found", reply.get("error") == "property not found", str(reply))
+
+        reply = client.command("bogus-command")
+        checker.check("未知命令返回 invalid parameter", reply.get("error") == "invalid parameter", str(reply))
+
+        reply = client.command("quit")
+        checker.check("quit 成功", reply.get("error") == "success", str(reply))
+        shutdown = client.next_event(time.time() + 3)
+        checker.check("收到 shutdown 事件", shutdown.get("event") == "shutdown", str(shutdown))
+
+        try:
+            code = proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            code = -9
+        checker.check("进程按 mpv 语义退出", code == 0, f"exit={code}")
+        client.close()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        if not args.keep_log:
+            try:
+                os.unlink(log_path)
+            except OSError:
+                pass
+
+    return checker.summary()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

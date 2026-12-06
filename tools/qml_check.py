@@ -39,6 +39,7 @@ from PyQt5.QtCore import (  # noqa: E402
 )
 from PyQt5.QtGui import QGuiApplication  # noqa: E402
 from PyQt5.QtQml import QQmlApplicationEngine  # noqa: E402
+from PyQt5.QtQuick import QQuickWindow  # noqa: E402  (导入后 rootObjects 才会映射到 QQuickWindow)
 from PyQt5.QtTest import QTest  # noqa: E402
 
 MESSAGES = []
@@ -263,6 +264,17 @@ def main():
 
     win = engine.rootObjects()[0]
     QTest.qWait(150)
+
+    if "--shot" in sys.argv:
+        shot_path = sys.argv[sys.argv.index("--shot") + 1]
+        QTest.qWait(200)
+        quick_window = win if isinstance(win, QQuickWindow) else None
+        if quick_window is None:
+            print("窗口不是 QQuickWindow，无法截图")
+        image = quick_window.grabWindow() if quick_window is not None else None
+        if image is not None:
+            image.save(shot_path)
+            print(f"截图已保存: {shot_path} ({image.width()}x{image.height()})")
 
     # 1) 基础加载
     home = win.findChild(QObject, "homePage")

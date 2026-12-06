@@ -36,6 +36,7 @@ penplayer/
 │   ├── main.cpp                 命令行、日志、QML 引擎、字体、平台参数
 │   ├── host.hpp / host.cpp      暴露给 QML 的宿主 API：目录浏览、配置读写、
 │   │                            字幕候选、路径换算、屏幕尺寸
+│   ├── mpv.hpp / mpv.cpp        mpv 兼容层：命令行选项子集 + JSON IPC + 播放列表
 ├── qml/
 │   ├── main.qml                 页面路由（首页/播放页）、配置持久化、全局提示
 │   ├── pages/
@@ -181,6 +182,24 @@ penplayer [选项] [媒体文件]
 ```
 
 配置保存在 `<数据目录>/config.json`（最近播放、Cookie、Referer、倍速、拖动跨度等），日志在 `<数据目录>/penplayer.log`。
+
+## 5.4 mpv 兼容（给「会调用 mpv 的软件」用）
+
+除了自己的 UI，PenPlayer 还提供 mpv 兼容入口，现有调用 mpv 的程序可以不改代码接进来：
+
+```sh
+# 包装脚本：参数与 mpv 基本一致（播放列表、--start、--no-video、--http-header-fields、--idle ...）
+/userdisk/PenPlayer/bin/mpv /userdisk/Music/a.mp4
+/userdisk/PenPlayer/bin/mpv --input-ipc-server=/userdisk/mpv.sock --idle
+
+# JSON IPC：命令/属性/事件与 mpv 同名（loadfile / set_property / observe_property / seek / quit ...）
+python tools/mpv_ipc_client.py --socket /userdisk/mpv.sock command loadfile /userdisk/Music/a.mp4
+```
+
+- 兼容范围与差异见 [docs/MPV-COMPAT.md](docs/MPV-COMPAT.md)（Lua 脚本、`--wid`、截图命令不支持；`--volume/--mute` 只维护状态）
+- 也支持 `tcp://0.0.0.0:6600` 形式的 IPC（PenPlayer 扩展，方便跨机调试）
+- CI 里有 x86 冒烟测试：`tools/mpv_compat_test.py`（真实启动进程 + 真 JSON IPC 往返）
+
 
 ## 6. 支持范围
 

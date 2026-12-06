@@ -29,10 +29,11 @@ chmod +x "$APP/bin/penplayer"
 cp -a "$ROOT/qml/main.qml" "$ROOT/qml/pages" "$ROOT/qml/components" "$ROOT/qml/js" "$APP/qml/"
 cp -a "$ENGINE_DIR/." "$APP/qml/modules/FFmpegPlayer/"
 cp -a "$ROOT/packaging/run.sh" "$ROOT/packaging/install.sh" "$ROOT/packaging/uninstall.sh" "$APP/"
-chmod +x "$APP/run.sh" "$APP/install.sh" "$APP/uninstall.sh"
+cp -a "$ROOT/packaging/mpv" "$APP/bin/mpv"
+chmod +x "$APP/run.sh" "$APP/install.sh" "$APP/uninstall.sh" "$APP/bin/mpv"
 printf '%s\n' "$VERSION" > "$APP/VERSION"
 cp "$ROOT/README.md" "$APP/docs/README.md" 2>/dev/null || true
-for doc in ACCEPTANCE.md FORMATS.md ARCHITECTURE.md DEVICE.md; do
+for doc in ACCEPTANCE.md FORMATS.md ARCHITECTURE.md DEVICE.md MPV-COMPAT.md; do
   [ -f "$ROOT/docs/$doc" ] && cp "$ROOT/docs/$doc" "$APP/docs/"
 done
 [ -f "$ROOT/LICENSE" ] && cp "$ROOT/LICENSE" "$APP/docs/"
