@@ -123,7 +123,9 @@ MpvOptions parseMpvOptions(const QStringList &args) {
         "osd-level", "sub-pos", "sub-font", "sub-font-size", "panscan",
         "video-zoom", "video-pan-x", "video-pan-y", "network-timeout",
         "hls-bitrate", "demuxer", "demuxer-thread", "audio-channels", "playlist",
-        "include", "external-file", "sub-auto", "audio-file-paths", "sub-file-paths"};
+        "include", "external-file", "sub-auto", "audio-file-paths", "sub-file-paths",
+        // PenPlayer 自己的选项，别让它们后面的值被当成文件名
+        "qml", "data-dir", "screenshot", "screenshot-delay", "width", "height"};
     if (ignoredWithValue.contains(key) && value.isNull() && i + 1 < args.size() &&
         !args.at(i + 1).startsWith("--")) {
       ++i;  // 吃掉值

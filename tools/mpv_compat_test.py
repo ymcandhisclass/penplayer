@@ -139,11 +139,11 @@ def main():
         "QT_QPA_PLATFORM": "offscreen",
         "QT_QUICK_BACKEND": "software",
         "QML2_IMPORT_PATH": STUB,
+        "PENPLAYER_QML_DIR": args.qml,
     })
     cmd = [
         args.binary, "--mpv", "--idle",
         "--input-ipc-server", f"tcp://127.0.0.1:{args.port}",
-        "--qml", args.qml,
         "--log-file", log_path,
     ]
     print("启动:", " ".join(cmd))
@@ -255,7 +255,7 @@ def main():
             proc2 = subprocess.Popen(
                 [args.binary, "--mpv", "--start=5", "--pause", media,
                  "--input-ipc-server", f"tcp://127.0.0.1:{args.port + 1}",
-                 "--qml", args.qml, "--log-file", log_path + ".cli"],
+                 "--log-file", log_path + ".cli"],
                 env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if not wait_port("127.0.0.1", args.port + 1):
                 checker.check("CLI 解析子进程启动", False, "IPC 未就绪")
