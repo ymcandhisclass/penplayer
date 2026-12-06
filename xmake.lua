@@ -2,16 +2,8 @@ add_rules("mode.release", "mode.debug")
 set_languages("c++17")
 add_cxflags("-fPIC")
 
+-- 与 VERSION 文件保持一致；打包脚本以 VERSION 为准
 local version = "0.1.0"
-if os.isfile(path.join(os.scriptdir(), "VERSION")) then
-    local content = io.readfile(path.join(os.scriptdir(), "VERSION"))
-    if content then
-        content = content:gsub("%s+$", "")
-        if #content > 0 then
-            version = content
-        end
-    end
-end
 
 -- PenPlayer 宿主程序：Qt Quick 应用，解码交给 FFmpegPlayer QML 插件。
 target("penplayer")
