@@ -219,10 +219,12 @@ python tools/mpv_ipc_client.py --socket /userdisk/mpv.sock command loadfile /use
 2. **不支持直播与回看**：HLS 仅点播；没有磁盘缓存与断线重连。
 3. **AV1 / ProRes / H.266** 不支持：FFmpeg 用 `--disable-everything` 精确裁剪，只带上述编码。
 4. **WMA 音频不支持**（解码器未编入），WMV 文件只能出画面。
-5. 只支持 **Linux aarch64**（设备本体）。Windows/macOS 不构建：插件依赖 ALSA / MPP / DRM PRIME。
-6. 需要设备 Wayland 合成器允许新客户端表面；若固件只显示固件应用，需先停掉 `guardian_run` 守护的固件进程再启动本应用（见 docs/DEVICE.md）。
-7. 网络地址里的 Cookie 不会写进日志；但 `config.json` 会明文保存最后一次输入的 Cookie（设备本地，方便复用），介意可只通过 `--cookie` 传入。
-8. 4K/高码率素材受 RK3326 解码上限限制；1080p H.264/HEVC 是稳妥范围。
+5. **硬解失败会自动软解重开**：H.264 宽度非 16 对齐（如 1926×1080）时 MPP 会连续报错并卡住，
+   应用检测到 8 秒无画面会自动以 `FFPLAYER_HWDEC=0` 重启播放（软解 1080p 约 15~25fps）；4K/AV1 仍不支持。
+6. 只支持 **Linux aarch64**（设备本体）。Windows/macOS 不构建：插件依赖 ALSA / MPP / DRM PRIME。
+7. 需要设备 Wayland 合成器允许新客户端表面；若固件只显示固件应用，需先停掉 `guardian_run` 守护的固件进程再启动本应用（见 docs/DEVICE.md）。
+8. 网络地址里的 Cookie 不会写进日志；但 `config.json` 会明文保存最后一次输入的 Cookie（设备本地，方便复用），介意可只通过 `--cookie` 传入。
+9. 4K/高码率素材受 RK3326 解码上限限制；1080p H.264/HEVC 是稳妥范围。
 
 ## 8. 验收方式
 

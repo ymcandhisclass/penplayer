@@ -39,6 +39,24 @@ PenPlayer 本身不做解码，格式能力由内嵌的 FFmpegPlayer 插件决�
 | MJPEG | ✅ | 软解 |
 
 高码率 4K 超出 RK3326 能力；**1080p H.264/HEVC 是稳妥范围**。
+
+### 硬解失败的处理
+
+MPP 对 **H.264 宽度有 16 对齐要求**：像 1926×1080 这类非标准宽度会持续返回
+`errinfo frame`，插件运行中切到软解后可能停在"缓冲中 100%"。PenPlayer 的处理：
+
+- 播放页检测到本地文件 **8 秒没有画面/进度** → 显示"硬解失败，正在切换软解重开…"
+- 自动以 `FFPLAYER_HWDEC=0` 重新启动（同一文件、同一参数），软解后正常播放（1080p 软解约 15~25fps）
+- 重开只做一次（`PENPLAYER_SOFT_RETRY` 防递归）；若软解仍卡，提示"解码跟不上：文件分辨率/编码可能不受支持"
+
+建议：非标准分辨率/高码率文件先转成标准尺寸：
+
+```sh
+ffmpeg -i in.mp4 -vf "scale=1920:1080" -c:v libx264 -profile:v high -level 4.0 \
+       -pix_fmt yuv420p -c:a aac -b:a 128k out.mp4
+```
+
+也可以手动全程软解：`FFPLAYER_HWDEC=0 /userdisk/PenPlayer/bin/mpv a.mp4`。
 `FFPLAYER_HWDEC=0` 可强制软解，`FFPLAYER_GL=0` 可强制 CPU 转 RGBA（排障用）。
 
 ## 音频编码

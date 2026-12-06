@@ -315,8 +315,13 @@ Item {
         id: stallTimer
         interval: 1000
         repeat: true
-        running: !page.mpvReported && (playerItem.loading || playerItem.buffering)
+        running: playerItem.loading || playerItem.buffering
         onTriggered: {
+            // 网络缓冲交给引擎，不触发本地解码重试
+            if (page.media.local === false) {
+                stallTimer.stop();
+                return;
+            }
             var pos = playerItem.position;
             if (Math.abs(pos - page.lastStallPos) < 0.02) page.stallSeconds += 1;
             else { page.stallSeconds = 0; page.lastStallPos = pos; }
