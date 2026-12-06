@@ -213,7 +213,9 @@ Window {
     // 外部（IPC loadfile 等）要求播放时切到播放页
     Connections {
         target: root.mpvRef
-        onActionLoad: root.route = "player"
+        function onActionLoad(url, audioUrl, headers, startSeconds) {
+            root.route = "player";
+        }
     }
 
     // 全局轻提示

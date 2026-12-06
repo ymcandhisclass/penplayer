@@ -97,8 +97,8 @@ class MpvBridge : public QObject {
   Q_INVOKABLE void quitApp(int code);
 
   QString currentUrl() const;
-  bool wantsPauseOnLoad() const { return pause_on_load_; }
-  void clearPauseOnLoad() { pause_on_load_ = false; }
+  Q_INVOKABLE bool wantsPauseOnLoad() const { return pause_on_load_; }
+  Q_INVOKABLE void clearPauseOnLoad() { pause_on_load_ = false; }
 
   // QML 侧：初始播放 / 取 --start 规格（百分比需要等 duration 出来再算）
   Q_INVOKABLE void beginInitial();
