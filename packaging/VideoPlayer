@@ -1,0 +1,15 @@
+#!/bin/sh
+# 词典笔固件的「播放器」入口（听力练习等模块会调用 /userdisk/VideoPlayer）：
+# 统一转给 PenPlayer 的 mpv 兼容入口。
+PLAYER=/userdisk/PenPlayer/bin/mpv
+LOG=/userdisk/PenPlayer/invocations.log
+
+mkdir -p /tmp/audio_wakelocks 2>/dev/null
+echo "$$" > /tmp/audio_wakelocks/VideoPlayer.lock 2>/dev/null
+echo "$(date '+%F %T') $0 $*" >> "$LOG" 2>/dev/null
+
+if [ -x "$PLAYER" ]; then
+    exec "$PLAYER" "$@"
+fi
+echo "PenPlayer 未安装: $PLAYER" >&2
+exit 127

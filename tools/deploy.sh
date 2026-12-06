@@ -53,6 +53,18 @@ echo "== 解包到 $DEVICE_DIR =="
   ls -l $DEVICE_DIR
 "
 
+echo "== 安装固件「播放器」入口 =="
+"$ADB" shell "
+  if [ -f /userdisk/VideoPlayer ] && [ ! -f /userdisk/VideoPlayer.pre-penplayer ]; then
+    cp -f /userdisk/VideoPlayer /userdisk/VideoPlayer.pre-penplayer
+  fi
+  cp -f $DEVICE_DIR/VideoPlayer /userdisk/VideoPlayer
+  chmod +x /userdisk/VideoPlayer
+  mkdir -p /userdisk/mpv/bin /userdisk/mpv/config
+  ln -sfn $DEVICE_DIR/bin/mpv /userdisk/mpv/bin/mpv
+  echo 'VideoPlayer -> PenPlayer 已就绪'
+"
+
 echo "== 安装校验 =="
 "$ADB" shell "sh $DEVICE_DIR/install.sh"
 

@@ -5,6 +5,7 @@
 #   ./run.sh /userdisk/a.mp4      直接播放本地文件
 #   ./run.sh --url https://... --cookie "SESSDATA=xxx" [--referer https://www.bilibili.com/]
 set -e
+unset LD_PRELOAD 2>/dev/null || true
 
 APP_DIR=$(cd "$(dirname "$0")" && pwd)
 DATA_DIR="${PENPLAYER_DATA_DIR:-/userdisk/PenPlayer}"

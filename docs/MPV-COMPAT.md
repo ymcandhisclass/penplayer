@@ -177,6 +177,42 @@ mount -o remount,rw / && ln -sf /userdisk/PenPlayer/bin/mpv /usr/bin/mpv && sync
 
 ---
 
+## 4.1 词典笔固件的「播放器」入口（听力练习等模块）
+
+词典笔固件的部分模块（例如**听力练习**里"打开文件"）不是直接调用 `mpv`，而是执行
+`/userdisk/VideoPlayer` 这个约定入口。历史版本里它是 mpv_pen 的包装脚本，指向
+`/userdisk/mpv/bin/mpv`；如果那套 mpv 不在，就会出现「已切换为 mpv 播放」但**没有窗口**。
+
+安装包自带 `VideoPlayer` 脚本，`tools/deploy.sh` 会自动安装（旧文件备份为
+`/userdisk/VideoPlayer.pre-penplayer`），内容：
+
+```sh
+#!/bin/sh
+PLAYER=/userdisk/PenPlayer/bin/mpv
+mkdir -p /tmp/audio_wakelocks
+echo "$$" > /tmp/audio_wakelocks/VideoPlayer.lock
+echo "$(date '+%F %T') $0 $*" >> /userdisk/PenPlayer/invocations.log
+exec "$PLAYER" "$@"
+```
+
+同时会建一个兼容软链 `/userdisk/mpv/bin/mpv -> /userdisk/PenPlayer/bin/mpv`，
+这样按老 mpv 目录写死的调用方也能工作。
+
+每次被调用都会记录到 `/userdisk/PenPlayer/invocations.log`（含完整参数），
+排查"没弹窗"时先看这个文件：
+
+```sh
+tail -n 20 /userdisk/PenPlayer/invocations.log
+```
+
+恢复原状：
+
+```sh
+adb shell "cp -f /userdisk/VideoPlayer.pre-penplayer /userdisk/VideoPlayer"
+```
+
+---
+
 ## 5. 自测
 
 ```bash

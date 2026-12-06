@@ -3,7 +3,7 @@ set_languages("c++17")
 add_cxflags("-fPIC")
 
 -- 与 VERSION 文件保持一致；打包脚本以 VERSION 为准
-local version = "0.2.0"
+local version = "0.2.1"
 
 -- PenPlayer 宿主程序：Qt Quick 应用，解码交给 FFmpegPlayer QML 插件。
 target("penplayer")

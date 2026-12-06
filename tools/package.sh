@@ -30,7 +30,8 @@ cp -a "$ROOT/qml/main.qml" "$ROOT/qml/pages" "$ROOT/qml/components" "$ROOT/qml/j
 cp -a "$ENGINE_DIR/." "$APP/qml/modules/FFmpegPlayer/"
 cp -a "$ROOT/packaging/run.sh" "$ROOT/packaging/install.sh" "$ROOT/packaging/uninstall.sh" "$APP/"
 cp -a "$ROOT/packaging/mpv" "$APP/bin/mpv"
-chmod +x "$APP/run.sh" "$APP/install.sh" "$APP/uninstall.sh" "$APP/bin/mpv"
+cp -a "$ROOT/packaging/VideoPlayer" "$APP/VideoPlayer"
+chmod +x "$APP/run.sh" "$APP/install.sh" "$APP/uninstall.sh" "$APP/bin/mpv" "$APP/VideoPlayer"
 printf '%s\n' "$VERSION" > "$APP/VERSION"
 cp "$ROOT/README.md" "$APP/docs/README.md" 2>/dev/null || true
 for doc in ACCEPTANCE.md FORMATS.md ARCHITECTURE.md DEVICE.md MPV-COMPAT.md; do

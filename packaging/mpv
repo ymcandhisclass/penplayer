@@ -4,6 +4,7 @@
 #   mpv [选项] <文件|URL>...
 #   mpv --input-ipc-server=/userdisk/mpv.sock --idle
 set -e
+unset LD_PRELOAD 2>/dev/null || true
 APP_DIR=$(cd "$(dirname "$0")/.." && pwd)
 DATA_DIR="${PENPLAYER_DATA_DIR:-/userdisk/PenPlayer}"
 QT_LIB_DIR="${PENPLAYER_QT_LIB:-/userdisk/Qtlib}"

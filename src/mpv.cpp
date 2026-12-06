@@ -112,6 +112,22 @@ MpvOptions parseMpvOptions(const QStringList &args) {
       return QString();
     };
 
+    // 这些是「有值但我们忽略」的选项：用空格写法时也要吃掉值，否则会被当成文件名
+    const QStringList ignoredWithValue = {
+        "vo", "ao", "hwdec", "gpu-api", "gpu-context", "video-sync", "cache",
+        "cache-dir", "cache-on-disk", "demuxer-max-bytes", "demuxer-max-back-bytes",
+        "demuxer-lavf-o", "audio-buffer", "audio-device", "alang", "slang",
+        "display-fps", "vd-lavc-threads", "tls-verify", "ytdl", "ytdl-format",
+        "config-dir", "input-conf", "script", "script-opts", "input-terminal",
+        "terminal", "msg-level", "log-file", "geometry", "screen", "ontop",
+        "osd-level", "sub-pos", "sub-font", "sub-font-size", "panscan",
+        "video-zoom", "video-pan-x", "video-pan-y", "network-timeout",
+        "hls-bitrate", "demuxer", "demuxer-thread", "audio-channels", "playlist",
+        "include", "external-file", "sub-auto", "audio-file-paths", "sub-file-paths"};
+    if (ignoredWithValue.contains(key) && value.isNull() && i + 1 < args.size() &&
+        !args.at(i + 1).startsWith("--")) {
+      ++i;  // 吃掉值
+    }
     if (key == "version" || key == "v") {
       options.warnings << "__version__";
     } else if (key == "mpv" || key == "mpv-compat") {
