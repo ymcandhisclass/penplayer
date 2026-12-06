@@ -66,7 +66,7 @@ jobs:
         run: bash tools/build_host_native.sh
 
       - name: Run mpv compat IPC test
-        run: python3 tools/mpv_compat_test.py build/host-native/penplayer
+        run: python3 tools/mpv_compat_test.py build/host-native/penplayer --cli-case
 
   # 3) 交叉编译 aarch64（glibc 2.27）宿主程序，并打包引擎插件
   build-aarch64:

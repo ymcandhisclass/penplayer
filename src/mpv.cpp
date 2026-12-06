@@ -129,13 +129,13 @@ MpvOptions parseMpvOptions(const QStringList &args) {
     } else if (key == "volume") {
       options.volume = takeValue().toDouble();
     } else if (key == "mute") {
-      options.muted = negated ? false : truthy(takeValue());
+      options.muted = negated ? false : (value.isNull() ? true : truthy(value));
     } else if (key == "pause") {
-      options.pause = negated ? false : truthy(takeValue());
+      options.pause = negated ? false : (value.isNull() ? true : truthy(value));
     } else if (key == "idle") {
-      options.idle = negated ? false : truthy(takeValue());
+      options.idle = negated ? false : (value.isNull() ? true : truthy(value));
     } else if (key == "keep-open") {
-      const QString v = takeValue().toLower();
+      const QString v = value.isNull() ? QString() : value.toLower();
       options.keepOpen = negated ? false : (v.isEmpty() ? true : (v == "yes" || v == "always" || v == "true"));
     } else if (key == "fullscreen" || key == "fs") {
       // 设备本来就是全屏，仅接受
@@ -160,11 +160,11 @@ MpvOptions parseMpvOptions(const QStringList &args) {
     } else if (key == "input-ipc-server") {
       options.ipcServer = takeValue();
     } else if (key == "video" || key == "vid") {
-      const QString v = negated ? QString() : takeValue();
-      if (negated || v == "no" || v == "0" || v == "none" || v.isEmpty()) options.noVideo = true;
+      const QString v = negated ? QString() : value;
+      if (negated || v == "no" || v == "0" || v == "none") options.noVideo = true;
     } else if (key == "audio" || key == "aid") {
-      const QString v = negated ? QString() : takeValue();
-      if (negated || v == "no" || v == "0" || v == "none" || v.isEmpty()) options.noAudio = true;
+      const QString v = negated ? QString() : value;
+      if (negated || v == "no" || v == "0" || v == "none") options.noAudio = true;
     } else if (key == "vo" || key == "ao" || key == "hwdec" || key == "gpu-api" ||
                key == "gpu-context" || key == "video-sync" || key == "cache" ||
                key == "demuxer-max-bytes" || key == "demuxer-max-back-bytes" ||
@@ -189,12 +189,20 @@ MpvOptions parseMpvOptions(const QStringList &args) {
       else if (key == "loop") {
         if (negated) options.loopCount = 0;
         else {
-          const QString v = takeValue().toLower();
-          options.loopCount = (v == "inf" || v == "yes" || v == "true" || v == "always") ? -1 : v.toInt();
+          const QString v = value.isNull() ? QString() : value.toLower();
+          if (v.isEmpty()) options.loopCount = -1;
+          else options.loopCount = (v == "inf" || v == "yes" || v == "true" || v == "always") ? -1 : v.toInt();
         }
       }
-      else if (key == "loop-file") { const QString v = takeValue().toLower(); options.loopFile = !negated && (v.isEmpty() ? true : (v == "inf" || v == "yes" || v == "always" || v.toInt() > 0)); if (v == "inf" || v == "yes" || v == "always") options.loopCount = -1; }
-      else if (key == "loop-playlist") { const QString v = takeValue().toLower(); options.loopPlaylist = !negated && (v.isEmpty() ? true : (v == "inf" || v == "yes" || v == "always")); if (v == "inf" || v == "yes" || v == "always") options.loopCount = -1; }
+      else if (key == "loop-file") {
+        const QString v = value.isNull() ? QString() : value.toLower();
+        options.loopFile = !negated && (v.isEmpty() ? true : (v == "inf" || v == "yes" || v == "always" || v.toInt() > 0));
+        if (v == "inf" || v == "yes" || v == "always") options.loopCount = -1;
+      } else if (key == "loop-playlist") {
+        const QString v = value.isNull() ? QString() : value.toLower();
+        options.loopPlaylist = !negated && (v.isEmpty() ? true : (v == "inf" || v == "yes" || v == "always"));
+        if (v == "inf" || v == "yes" || v == "always") options.loopCount = -1;
+      }
       else { options.warnings << (QStringLiteral("忽略不支持的选项 --") + key); }
     } else if (key == "no-loop" || key == "no-loop-file" || key == "no-loop-playlist") {
       continue;

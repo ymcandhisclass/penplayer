@@ -105,9 +105,18 @@ Item {
         restartOsdTimer();
     }
 
+    function tryReportMpvLoaded() {
+        if (!mpvBridge || page.mpvReported)
+            return;
+        if (!page.loaded)
+            return;
+        page.mpvReported = true;
+        page.reportMpvLoaded();
+    }
+
     // 向 mpv 兼容层汇报本轮媒体信息，并应用 --start/--pause/--sub-file
     function reportMpvLoaded() {
-        if (!mpvBridge || !mpvBridge.mpvMode)
+        if (!mpvBridge)
             return;
         var info = ({
             duration: playerItem.duration,
@@ -358,10 +367,8 @@ Item {
                 if (page.mpvBridge) {
                     page.mpvBridge.reportProperty("pause", playerItem.playbackState !== VideoPlayer.PlayingState);
                     page.mpvBridge.reportProperty("core-idle", playerItem.playbackState === VideoPlayer.StoppedState);
-                    if (!page.mpvReported && page.loaded) {
-                        page.mpvReported = true;
-                        Qt.callLater(page.reportMpvLoaded);
-                    }
+                    if (!page.mpvReported)
+                        Qt.callLater(page.tryReportMpvLoaded);
                 }
             }
             onErrorOccurred: {

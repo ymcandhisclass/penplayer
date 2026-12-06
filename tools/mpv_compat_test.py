@@ -110,6 +110,7 @@ def main():
     parser.add_argument("binary")
     parser.add_argument("--qml", default=os.path.join(ROOT, "qml"))
     parser.add_argument("--port", type=int, default=6601)
+    parser.add_argument("--cli-case", action="store_true", help="额外验证 --start/--pause 解析")
     parser.add_argument("--keep-log", action="store_true")
     args = parser.parse_args()
 
@@ -221,6 +222,38 @@ def main():
             code = -9
         checker.check("进程按 mpv 语义退出", code == 0, f"exit={code}")
         client.close()
+
+        # CLI 解析回归：布尔选项不能吞掉文件名
+        if args.cli_case:
+            media = os.path.join(ROOT, "tests", "stub", "fake.mp4")
+            proc2 = subprocess.Popen(
+                [args.binary, "--mpv", "--start=5", "--pause", media,
+                 "--input-ipc-server", f"tcp://127.0.0.1:{args.port + 1}",
+                 "--qml", args.qml, "--log-file", log_path + ".cli"],
+                env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            if not wait_port("127.0.0.1", args.port + 1):
+                checker.check("CLI 解析子进程启动", False, "IPC 未就绪")
+            else:
+                cli = Client("127.0.0.1", args.port + 1)
+                path_value = ""
+                deadline = time.time() + 6
+                while time.time() < deadline:
+                    reply = cli.command("get_property", "path")
+                    path_value = str(reply.get("data") or "")
+                    if path_value.endswith("fake.mp4"):
+                        break
+                    time.sleep(0.3)
+                checker.check("--pause 没有吞掉文件名", path_value.endswith("fake.mp4"), f"path={path_value}")
+                reply = cli.command("get_property", "pause")
+                checker.check("--pause 起播暂停", reply.get("data") is True, str(reply))
+                reply = cli.command("get_property", "time-pos")
+                checker.check("--start=5 生效", float(reply.get("data") or 0) >= 4.0, str(reply))
+                cli.command("quit")
+                cli.close()
+                try:
+                    proc2.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc2.kill()
     finally:
         if proc.poll() is None:
             proc.kill()
