@@ -132,7 +132,7 @@ ENGINE_DIR="$PWD/build/engine/FFmpegPlayer" bash tools/package.sh
 
 ```sh
 # 部署（电脑执行，需 adb 已连上词典笔）
-bash tools/deploy.sh dist/PenPlayer-0.1.0-aarch64.tar.gz
+bash tools/deploy.sh dist/PenPlayer-0.2.0-aarch64.tar.gz
 ```
 
 设备上：
@@ -245,7 +245,7 @@ python tools/mpv_ipc_client.py --socket /userdisk/mpv.sock command loadfile /use
 
 ```sh
 # 部署（会自动校验收件）
-bash tools/deploy.sh dist/PenPlayer-0.1.0-aarch64.tar.gz
+bash tools/deploy.sh dist/PenPlayer-0.2.0-aarch64.tar.gz
 
 # 卸载（保留配置）
 adb shell "sh /userdisk/PenPlayer/uninstall.sh"
