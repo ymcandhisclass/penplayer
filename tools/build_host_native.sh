@@ -16,7 +16,7 @@ MOC="$QT_BINS/moc"
 "$MOC" "$ROOT/src/mpv.hpp" -o "$OUT/moc_mpv.cpp"
 
 g++ -std=c++17 -O2 -fPIC -Wall -I"$ROOT/src" -DPENPLAYER_VERSION="\"$VERSION\"" \
-  "$ROOT/src/main.cpp" "$ROOT/src/host.cpp" "$ROOT/src/mpv.cpp" \
+  "$ROOT/src/main.cpp" "$ROOT/src/host.cpp" "$ROOT/src/mpv.cpp" "$ROOT/src/pinyin.cpp" \
   "$OUT/moc_host.cpp" "$OUT/moc_mpv.cpp" \
   $(pkg-config --cflags --libs Qt5Quick Qt5Qml Qt5Gui Qt5Core Qt5Network) \
   -o "$OUT/penplayer"

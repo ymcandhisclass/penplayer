@@ -13,7 +13,7 @@
 ├────────────────────────────────────────────────────────────┤
 │ C++ 宿主（src/）   penplayer 可执行文件                     │
 │   QGuiApplication + QQmlApplicationEngine                  │
-│   Host：目录浏览 / config.json / 字幕候选 / 路径换算 / 屏幕 │
+│   Host：目录浏览 / config.json / 字幕候选 / 拼音候选 / 路径换算 / 屏幕 │
 ├────────────────────────────────────────────────────────────┤
 │ 解码引擎：FFmpegPlayer QML 插件（预编译，aarch64）          │
 │   FFmpeg 3.4.8(+补丁) / libass / ALSA / Rockchip MPP / DRM  │
@@ -63,6 +63,76 @@ ass/ssa/lrc → VideoPlayer.subtitleSource = "file://..."
 
 字幕渲染由 libass 在插件内部完成，所以缩放/平移时字幕跟随视频变换（插件按 QML 变换同步图层）。
 
+### 2.4 拼音输入
+
+设备上没有 fcitx/ibus/rime 任何输入法守护进程，Wayland 客户端也拿不到系统输入上下文，
+所以中文输入完全放在应用内（`qml/components/Keyboard.qml` 的拼音页 + `src/pinyin.cpp`）：
+
+```text
+点键盘「拼」 → pageMode=2
+敲字母     → pinyinInput() 累积 composition（只收 a-z 和 '）
+           → host.pinyinCandidates(composition, 40)
+               ├─ appendPrefixMatches：二分定位 key 前缀区间，分成
+               │    「精确匹配（key == 输入）」和「补全（key 更长）」两档
+               └─ appendSegmentations：beam search 把 "woxihuanni" 切成 我/喜欢/你
+           → 候选栏按匹配度降序显示，按词去重后最多 40 条
+点候选/空格 → commitCandidate(0) 写入 TextInput
+按 1~9    → commitCandidate(n-1)
+```
+
+**候选排序 = 匹配度降序**（`PinyinDict::candidates`）：
+
+| 档位 | 条件 | 档内排序 | 例子（`hu`） |
+| --- | --- | --- | --- |
+| 1 精确匹配 | 候选的键整串等于输入 | 词频降序 | 胡、户、湖、虎… |
+| 2 前缀补全 | 键以输入开头、还有没打完的字 | 词频降序 | 回答（huida）、会（hui）… |
+| 3 整句切分 | 输入被切成多个词 | 切分得分降序 | `woxihuanni` → 我喜欢你 |
+
+没有精确匹配时，前缀补全只占前 3/4 名额，剩下留给整句切分；有精确匹配时三档依次排。
+早先的实现把「前缀命中」整档按词频排序，`hu` 的第一候选是「会」、`renmin` 的第一候选是
+「人民银行」，精确的「胡 / 人民」被补全词挤到后面——这是已修掉的问题。
+
+词典是仓库里的 `share/pinyin.dict`（68.7 万条 / 19MB），由 `tools/build_pinyin_dict.py`
+从 Rime luna_pinyin + 词频语料生成，格式为紧凑二进制：
+
+```text
+magic "PNPYDICT" | u32 version=1 | u32 nWords | u32 nSyllables
+u32 syllableOffsets[syllables+1] | u32 keyOffsets[words+1] | u32 wordOffsets[words+1]
+blob(syllable | key | word) | u16 freqs[words]
+```
+
+词条按（全拼键升序，词频降序）排列，所以同键命中天然按词频有序；运行时 `mmap`
+整个文件，只有真正被查到的页才会缺页读入，13MB 不会常驻内存。繁体词条在构建期就用
+OpenCC 的 `TSCharacters` 折成简体，避免「謝謝」和「谢谢」分成两条。
+
+整句切分的评分是 `freq - segCost - lenCost × 字数`，其中 `segCost`/`lenCost` 由构建脚本
+算好后写进文件头部（version 2）。`freq` 已经是 `K·ln(词频)` 的对数刻度，所以
+`freq - segCost = K·ln(词频/总词频)` 就是这个词的对数概率；少了 `segCost` 这一项，
+把句子切成更多短词反而得分更高，候选栏里会全是「我·系·和·按·你」这类碎片。
+
+### 2.5 词典读音从哪来
+
+三份源数据：Rime `luna_pinyin`（词与字）、[pinyin-data](https://github.com/mozillazg/pinyin-data)
+（单字读音的常用度排序）、[phrase-pinyin-data](https://github.com/mozillazg/phrase-pinyin-data)
+（多音字词读音），另有 OpenCC 繁简表。
+
+- **单字**：主读音取 pinyin-data 的第一个；附加读音只收 luna 里确实存在的其余读音
+  （luna 的单字权重不可靠——「圣」只标了 ku 100%，直接用它拼不出「圣杯」；
+  pinyin-data 又会把生僻读音也列出来——「许 hǔ」「活 guō」「英 yāng」，
+  这些如果都进词库，`hu` / `yang` 的候选就会被污染）。
+- **附加读音的权重**：转成对数刻度之后按 `>> (2×rank)` 衰减（第 2 个 /4、第 3 个 /16）。
+  先衰减再取对数会被高频字淹没，高频字的生僻读音照样顶在 65535。
+- **词条拼音**：先查 phrase-pinyin-data（银行、重庆、音乐、了解、目的、长大……），
+  查不到才用「主读音 + luna 权重 ≥ 1% 的附加读音」按字组合（最多 2 种）。
+  权重 ≥ 1% 是为了挡掉「大 dài 0.15%」「强 jiàng 0.01%」这种组出来就是错的键
+  （强大 → qiangdai、英语 → yangyu 都是这么来的）。
+- **词频**：真实词频（不预先截断）转 `K·ln(freq)` 的 0..65535 刻度，最高 65535 只给
+  词频最大的那条，不再出现「大半个词典都是 65535、同分乱序」的情况
+  （之前 `shi` 的 是/时/事 同分，谁第一看排序偶然性）。
+
+当前词库：49.4 万条 / 423 音节 / 13.4MB，`segCost=87252`、`lenCost=2555`。
+2000 词抽样（2~4 字词，按主读音拼）：**命中 99.0%，前三 88.1%，平均名次 1.88**。
+
 ## 3. 手势状态机（qml/pages/PlayerPage.qml + qml/js/interaction.js）
 
 | 状态 | 进入条件 | 单击 | 双击 | 左右拖动 | 长按 |
@@ -100,6 +170,7 @@ ass/ssa/lrc → VideoPlayer.subtitleSource = "file://..."
 ```text
 CI (ubuntu-24.04)
  ├─ quality job: node tests/js/run_tests.mjs + python tools/qml_check.py
+ │              + python tools/test_pinyin_dict.py
  └─ build job:
       下载 aarch64 Qt 5.15.2 SDK → 编译 host qmake
       下载 FFmpegPlayer.zip (v1.0.6, sha256 校验)

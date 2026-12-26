@@ -22,12 +22,17 @@ fi
 
 APP="$OUT/PenPlayer"
 rm -rf "$OUT"
-mkdir -p "$APP/bin" "$APP/qml/modules/FFmpegPlayer" "$APP/fonts" "$APP/docs"
+mkdir -p "$APP/bin" "$APP/qml/modules/FFmpegPlayer" "$APP/fonts" "$APP/docs" "$APP/share"
 
 cp "$BIN" "$APP/bin/penplayer"
 chmod +x "$APP/bin/penplayer"
 cp -a "$ROOT/qml/main.qml" "$ROOT/qml/pages" "$ROOT/qml/components" "$ROOT/qml/js" "$APP/qml/"
 cp -a "$ENGINE_DIR/." "$APP/qml/modules/FFmpegPlayer/"
+if [ -f "$ROOT/share/pinyin.dict" ]; then
+  cp "$ROOT/share/pinyin.dict" "$APP/share/pinyin.dict"
+else
+  echo "缺少 share/pinyin.dict，拼音输入会不可用（先跑 tools/build_pinyin_dict.py）" >&2
+fi
 cp -a "$ROOT/packaging/run.sh" "$ROOT/packaging/install.sh" "$ROOT/packaging/uninstall.sh" "$APP/"
 cp -a "$ROOT/packaging/mpv" "$APP/bin/mpv"
 cp -a "$ROOT/packaging/VideoPlayer" "$APP/VideoPlayer"

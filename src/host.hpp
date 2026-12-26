@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pinyin.hpp"
+
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -66,6 +68,10 @@ class Host : public QObject {
   Q_INVOKABLE void quit();
   // 硬解卡住时用软解重开：PENPLAYER_SOFT_RETRY 防止循环
   Q_INVOKABLE bool restartWithSoftwareDecode();
+  // 拼音输入：候选词列表，每项 {word, key, freq, source}
+  Q_INVOKABLE QVariantList pinyinCandidates(const QString &key, int max);
+  // 词典状态，供键盘提示与自检使用
+  Q_INVOKABLE QVariantMap pinyinStatus();
 
  private:
   void detectMediaRoots();
@@ -82,6 +88,7 @@ class Host : public QObject {
   QString initial_media_path_;
   QString initial_subtitle_;
   QString default_subtitle_font_;
+  PinyinDict pinyin_;
   int screen_width_ = 800;
   int screen_height_ = 254;
   bool window_fullscreen_ = true;

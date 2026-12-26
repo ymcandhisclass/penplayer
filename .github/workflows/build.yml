@@ -45,7 +45,10 @@ jobs:
         run: python3 -m pip install --user "PyQt5==5.15.11"
 
       - name: QML interaction checks
-        run: python3 tools/qml_check.py --verbose
+        run: python3 tools/qml_check.py --verbose --real-dict
+
+      - name: Pinyin dictionary checks
+        run: python3 tools/test_pinyin_dict.py
 
   # 2) mpv 兼容层冒烟测试（x86_64 本机 Qt5 + QML 替身，跑真实 JSON IPC）
   mpv-compat:

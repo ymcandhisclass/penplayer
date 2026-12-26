@@ -9,6 +9,7 @@
 - 手势：**双击画面放大 / 再双击还原**；**未放大时左右拖动调整进度**；放大后拖动变为平移，**不再触发进度拖动**
 - 纯音频模式：自动识别（无视频轨），双击缩放、画面拖动进度等不适用交互被禁用，进度条拖拽/按钮跳转仍然可用
 - 屏幕内虚拟键盘：设备没有实体键盘，网络地址与 Cookie 都在设备上输入
+- **拼音输入**：键盘自带拼音页，全拼整串打「woxihuanni」直接出「我喜欢你」，点候选或按数字键上屏；词库是仓库内的 49 万条离线词典，不依赖系统输入法
 
 解码引擎使用 **FFmpegPlayer** QML 插件（FFmpeg 3.4.8 + Rockchip MPP 硬件解码 + libass），
 本仓库提供完整的应用层、C++ 宿主、构建/打包/部署工具与验收脚本。
@@ -35,7 +36,8 @@ penplayer/
 ├── src/                         C++ 宿主（Qt Quick 应用外壳）
 │   ├── main.cpp                 命令行、日志、QML 引擎、字体、平台参数
 │   ├── host.hpp / host.cpp      暴露给 QML 的宿主 API：目录浏览、配置读写、
-│   │                            字幕候选、路径换算、屏幕尺寸
+│   │                            字幕候选、路径换算、屏幕尺寸、拼音候选
+│   ├── pinyin.hpp / pinyin.cpp  拼音词典：mmap 二进制词库 + 前缀命中 + 整串切分
 │   ├── mpv.hpp / mpv.cpp        mpv 兼容层：命令行选项子集 + JSON IPC + 播放列表
 ├── qml/
 │   ├── main.qml                 页面路由（首页/播放页）、配置持久化、全局提示
@@ -51,9 +53,11 @@ penplayer/
 ├── tests/
 │   ├── js/run_tests.mjs         Node 单测（115 断言）
 │   ├── stub/FFmpegPlayer/       纯 QML 的插件替身（本机/CI 用）
-│   └── ../tools/qml_check.py    用 PyQt5(Qt 5.15) 加载真实 QML 并模拟手势（28 项）
+│   └── ../tools/qml_check.py    用 PyQt5(Qt 5.15) 加载真实 QML 并模拟手势（44 项）
 ├── packaging/                   设备侧 run.sh / install.sh / uninstall.sh
 ├── tools/
+│   ├── build_pinyin_dict.py     从 Rime luna_pinyin + 词频语料生成 share/pinyin.dict
+│   ├── test_pinyin_dict.py      词典格式与整句候选回归（CI 跑）
 │   ├── package.sh               组装设备发布包
 │   ├── deploy.sh                adb 部署 / 卸载
 │   ├── qml_check.py             本机 QML 交互验收
@@ -74,7 +78,7 @@ penplayer/
 | 固件自带 `librockchip_mpp.so.1` / `libdrm.so.2` | 硬件解码；**不要**用从新源码编译的 MPP 替换，会和 4.4 内核的 VPU ioctl 不匹配 |
 | 固件自带 ALSA | 播放时插件会在 `/tmp/audio_wakelocks/` 建锁文件，避免和系统播放器抢声卡 |
 | 字体 | 默认用 `/usr/lib/fonts/NotoSansSC-Regular.otf`；也可把字体放进 `<应用>/fonts/` 或用 `subtitleFont` 指定 |
-| 磁盘 | 应用约 15MB（`libffmpegplayerplugin.so` 13MB + 宿主/QML） |
+| 磁盘 | 应用约 15MB（`libffmpegplayerplugin.so` 13MB + 宿主/QML）+ 拼音词库 14MB |
 
 应用本体不需要在设备上安装任何包，解压即用。
 
@@ -99,7 +103,7 @@ gh run download -R ymcandhisclass/penplayer --name PenPlayer-aarch64 -D dist
 
 产物：`PenPlayer-<version>-aarch64.tar.gz`（含 sha256）。CI 同时跑两类质量门：
 
-- `Logic & QML checks`：Node 单测 + 用 PyQt5 的真实 Qt 5.15 加载 `qml/main.qml`，模拟双击/拖动验证手势
+- `Logic & QML checks`：Node 单测 + 用 PyQt5 的真实 Qt 5.15 加载 `qml/main.qml`，模拟双击/拖动验证手势，并跑一遍拼音词典回归
 - `Build aarch64 package`：zig 交叉编译 → 校验 `AArch64` → 打包 → 上传 artifact
 
 ### 4.2 本地交叉编译
@@ -122,9 +126,20 @@ mkdir -p build/engine && curl -L -o build/FFmpegPlayer.zip \
   https://github.com/Haikure/ffmpeg-player/releases/download/v1.0.6/FFmpegPlayer.zip
 unzip -q build/FFmpegPlayer.zip -d build/engine
 
-# 5. 打包
+# 5. 打包（自动带上 share/pinyin.dict）
 ENGINE_DIR="$PWD/build/engine/FFmpegPlayer" bash tools/package.sh
 ```
+
+拼音词库已经在仓库里（`share/pinyin.dict`，49.4 万条 / 13MB），一般不需要重建。要改词条或换语料时：
+
+```bash
+# 依赖：pip install pyyaml opencc-python-reimplemented
+python tools/build_pinyin_dict.py          # 写 share/pinyin.dict
+python tools/test_pinyin_dict.py           # 34 项回归
+```
+
+源数据放在 `tools/cache/`：`luna_pinyin.dict.yaml`（Rime 词典）、`essay.txt`（词频语料）、`TSCharacters.txt`（繁→简映射），
+缺了脚本会自动下载。
 
 ## 5. 运行
 
@@ -153,6 +168,10 @@ bash tools/deploy.sh dist/PenPlayer-0.2.2-aarch64.tar.gz
 | --- | --- |
 | 首页「本地」 | 浏览媒体目录（默认探测 `/userdisk/Music`、`/userdisk/Video`、`/userdisk/Download` 等），点目录进入，点文件播放 |
 | 首页「网络」 | 点地址栏 → 屏幕键盘输入；Cookie / Referer 可选；「B 站预设」自动填 Referer 与 UA |
+| 键盘「英」/「拼」 | 切换英文 26 键与拼音页；拼音页输入全拼，候选栏实时出词 |
+| 拼音输入 | 整串一次打多个字：打 `woxihuanni` → 候选第一条「我喜欢你」，点候选或按空格上屏；也可按 `1`~`9` 选对应候选 |
+| 候选排序 | 按匹配度降序：完全匹配（候选拼音 = 输入）排在前缀补全前面，整句切分排在最后。打 `hu` 首选「胡」不是「会」，打 `renmin` 首选「人民」不是「人民银行」 |
+| 拼音退格 | 「⌫」只删拼音串，已经上屏的正文字母不受影响 |
 | 首页「最近」 | 最近 24 条播放记录，点开即播，可单条删除 |
 | 单击画面 | 显示/隐藏控制层 |
 | **双击画面** | 放大到 2 倍（可拖动平移）；再双击还原 |
@@ -178,7 +197,16 @@ penplayer [选项] [媒体文件]
   --log-file <路径>   日志文件
   --width/--height    窗口尺寸（默认 800x254）
   --windowed          不使用全屏
+  --pinyin <拼音>     查拼音候选后直接退出（不开窗口，排查词库用）
+  --pinyin-dict <文件> 指定拼音词库（默认 <应用>/share/pinyin.dict）
   --version / --help  版本与帮助
+```
+
+拼音查询示例（无需设备，x86 CI 也会跑）：
+
+```bash
+./penplayer --pinyin woxihuanni
+# 我喜欢你	woxihuanni	37879	segment
 ```
 
 配置保存在 `<数据目录>/config.json`（最近播放、Cookie、Referer、倍速、拖动跨度等），日志在 `<数据目录>/penplayer.log`。
@@ -231,7 +259,8 @@ python tools/mpv_ipc_client.py --socket /userdisk/mpv.sock command loadfile /use
 | 验收项 | 命令 / 操作 | 期望 |
 | --- | --- | --- |
 | 逻辑单测 | `node tests/js/run_tests.mjs` | `✓ 全部通过：115 项断言` |
-| QML 与手势 | `python tools/qml_check.py` | `✓ QML 检查通过：28 项`（含双击缩放、缩放后不 seek、音频模式禁用） |
+| QML 与手势 | `python tools/qml_check.py` | `✓ QML 检查通过：44 项`（含双击缩放、缩放后不 seek、音频模式禁用、拼音整句输入） |
+| 拼音词典 | `python tools/test_pinyin_dict.py` | 34 项全绿：`nihao→你好`、`woxihuanni→我喜欢你` 等首选正确 |
 | CI 构建 | `gh run watch -R ymcandhisclass/penplayer` | 两个 job 全绿，产物含 sha256 |
 | 本地视频 | 设备上 `run.sh /userdisk/xxx.mp4` | 画面出现、可暂停/跳转、日志无 `error` |
 | 本地音频 | 播放 `.flac/.mp3` | 自动进入音频模式，显示音频面板 |

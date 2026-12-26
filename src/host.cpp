@@ -53,7 +53,6 @@ void Host::setDataDir(const QString &dir) {
   detectMediaRoots();
   detectSubtitleFont();
 }
-
 void Host::setInitial(const QString &url, const QString &cookie, const QString &referer,
                       const QString &mediaPath, const QString &subtitle) {
   initial_url_ = url;
@@ -285,4 +284,37 @@ bool Host::restartWithSoftwareDecode() {
     qWarning() << "软解重启失败";
   }
   return started;
+}
+
+// ── 拼音输入法 ──────────────────────────────────────────────
+QVariantList Host::pinyinCandidates(const QString &key, int max) {
+  if (!pinyin_.isLoaded()) {
+    QStringList paths;
+    if (!data_dir_.isEmpty()) paths << childPath(data_dir_, "share/pinyin.dict");
+    if (!app_dir_.isEmpty()) {
+      paths << childPath(app_dir_, "share/pinyin.dict")
+            << childPath(app_dir_, "qml/share/pinyin.dict");
+    }
+    for (const QString &path : paths) {
+      if (QFileInfo::exists(path)) {
+        if (pinyin_.load(path)) {
+          qInfo().noquote() << "拼音词典已加载:" << path << pinyin_.wordCount() << "条";
+        } else {
+          qWarning().noquote() << "拼音词典加载失败:" << pinyin_.error();
+        }
+        break;
+      }
+    }
+  }
+  if (!pinyin_.isLoaded()) return QVariantList();
+  return pinyin_.candidates(key, max > 0 ? max : 40);
+}
+
+QVariantMap Host::pinyinStatus() {
+  QVariantMap out;
+  out.insert(QStringLiteral("loaded"), pinyin_.isLoaded());
+  out.insert(QStringLiteral("words"), pinyin_.wordCount());
+  out.insert(QStringLiteral("path"), pinyin_.path());
+  out.insert(QStringLiteral("error"), pinyin_.error());
+  return out;
 }

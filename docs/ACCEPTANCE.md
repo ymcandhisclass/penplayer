@@ -15,9 +15,16 @@ node tests/js/run_tests.mjs
 # 2) QML 与手势（用 PyQt5 自带的 Qt 5.15 加载真实 qml/main.qml）
 pip install PyQt5==5.15.11
 python tools/qml_check.py --verbose
-# 期望：✓ QML 检查通过：28 项
+# 期望：✓ QML 检查通过：44 项
+# 想用仓库里的真实词库（49.4 万条）验证整句候选，加 --real-dict：
+python tools/qml_check.py --real-dict
+# 期望：✓ QML 检查通过：49 项
 
-# 3) CI（两个 job 全绿 + 产物 sha256）
+# 3) 拼音词典本身（格式、首选词、整句切分）
+python tools/test_pinyin_dict.py
+# 期望：34 项全绿
+
+# 4) CI（两个 job 全绿 + 产物 sha256）
 gh run watch -R ymcandhisclass/penplayer
 gh run download -R ymcandhisclass/penplayer --name PenPlayer-aarch64 -D dist
 ```
@@ -35,6 +42,12 @@ gh run download -R ymcandhisclass/penplayer --name PenPlayer-aarch64 -D dist
 | `hasVideo=false` → `audioMode == true`、音频面板可见 | 纯音频模式识别 |
 | 音频模式下双击不放大、拖动不 seek | 音频不适用交互被禁用 |
 | `openNetwork` 后 `lastHeaders` 含 Cookie / Referer | 网络播放 + 可选 Cookie |
+| 键盘拼音页：`nihao` → 候选含多字词、整串 `woxihuanni` → 整句候选 | 一次性打多个字 |
+| 候选提交写入输入框、提交后拼音串与候选都清空 | 上屏行为 |
+| 拼音页按 `1` 选第 1 个候选；退格只删拼音不删正文 | 键盘交互 |
+| `hu` 首选「胡」、`renmin` 首选「人民」、`shi` 首选「是」；`woxihuanni` 出「我喜欢你」 | 候选按匹配度降序（精确 > 补全 > 整句切分） |
+| 英语只挂 `yingyu`、银行只挂 `yinhang`、长大挂 `zhangda` | 多音字词读音正确（phrase-pinyin-data） |
+| `--real-dict`：真实词库下 `nihao→你好`、`woxihuanni→我喜欢你` 首选正确 | 真实词库质量 |
 
 ## 1. 设备实机验收
 

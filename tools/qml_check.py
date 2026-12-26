@@ -63,6 +63,22 @@ SAMPLE_SRT = """1
 Hello, world
 """
 
+# --real-dict 时填入 tools/test_pinyin_dict.Dict，用真实 share/pinyin.dict 给候选
+REAL_DICT = None
+
+
+def load_real_dict():
+    """加载仓库里的 share/pinyin.dict；缺失时返回 None（不阻断检查）。"""
+    global REAL_DICT
+    path = os.path.join(REPO_ROOT, "share", "pinyin.dict")
+    if not os.path.exists(path):
+        print(f"  ! 找不到 {path}，拼音候选回落到内置小表")
+        return None
+    sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
+    from test_pinyin_dict import Dict  # noqa: WPS433
+    REAL_DICT = Dict(path)
+    return REAL_DICT
+
 
 class FakeHost(QObject):
     """main.qml 依赖的 host 上下文对象的最小替身。"""
@@ -186,6 +202,28 @@ class FakeHost(QObject):
     def log(self, message):
         print("[qml]", message)
 
+    @pyqtSlot(str, int, result="QVariantList")
+    def pinyinCandidates(self, key, limit):
+        """拼音候选：默认用内置小表；--real-dict 时走真实 share/pinyin.dict。"""
+        limit = max(1, int(limit))
+        if REAL_DICT is not None:
+            # Qt 槽里抛异常会直接把进程 abort，这里必须兜住
+            try:
+                return [{"word": row[0], "key": row[1], "freq": row[2]}
+                        for row in REAL_DICT.candidates(str(key or "").lower(), limit)]
+            except Exception as exc:  # noqa: BLE001
+                print(f"  ! 真实词典查 {key!r} 失败: {exc}")
+                return []
+        # 与真实排序一致：精确匹配（key == 输入）在补全（key 更长）前面
+        table = {
+            "ni": [("你", "ni", 800), ("泥", "ni", 300), ("你好", "nihao", 900)],
+            "nihao": [("你好", "nihao", 900), ("你", "ni", 800)],
+            "wo": [("我", "wo", 950), ("握", "wo", 120)],
+            "woxihuanni": [("我喜欢你", "woxihuanni", 700), ("我", "wo", 950)],
+        }
+        return [{"word": w, "key": k, "freq": f}
+                for w, k, f in table.get(str(key or "").lower(), [])][:limit]
+
     @pyqtSlot()
     def quit(self):
         QGuiApplication.quit()
@@ -248,6 +286,8 @@ def calls_of(stub):
 def main():
     verbose = "--verbose" in sys.argv
     checker = Checker(verbose)
+    if "--real-dict" in sys.argv:
+        load_real_dict()
 
     app = QGuiApplication(sys.argv[:1])
     host = FakeHost()
@@ -378,6 +418,104 @@ def main():
     invoke(win, "goBack")
     QTest.qWait(120)
     checker.check("返回首页", bool(home.property("visible")) and not bool(page.property("visible")))
+
+    # 7.5) 拼音输入：整句候选 + 数字选词 + 拼音退格
+    keyboard = win.findChild(QObject, "keyboard")
+    checker.check("键盘组件存在", keyboard is not None)
+    if keyboard is not None:
+        invoke(home, "tapField", 1)
+        QTest.qWait(120)
+        checker.check("点输入框打开键盘", bool(keyboard.property("open")))
+        checker.check("默认在英文页", int(keyboard.property("pageMode")) == 0)
+
+        def reset_composition():
+            keyboard.setProperty("composition", "")
+            invoke(keyboard, "refreshCandidates")
+            QTest.qWait(40)
+
+        invoke(keyboard, "pinyinInput", "ni")
+        QTest.qWait(80)
+        checker.check("拼音串记录下来", str(keyboard.property("composition") or "") == "ni",
+                      f"composition={keyboard.property('composition')}")
+        cands = to_python(keyboard.property("candidates")) or []
+        checker.check("拼音页能取到候选", len(cands) >= 2, f"candidates={cands}")
+        # 排序按匹配度降序：单音节 "ni" 的候选先出精确匹配的单字（你/拟/尼…），
+        # 补全词（你们…）排在后面，所以这里只要求第一候选是单字
+        checker.check("精确匹配的单字排最前", cands and len(str(cands[0].get("word"))) == 1,
+                      str([c.get("word") for c in cands[:3]]))
+
+        reset_composition()
+        invoke(keyboard, "pinyinInput", "ni hao!?2")
+        QTest.qWait(80)
+        checker.check("非字母字符被过滤", str(keyboard.property("composition") or "") == "nihao",
+                      f"composition={keyboard.property('composition')}")
+        cands = to_python(keyboard.property("candidates")) or []
+        checker.check("多字词候选排前（nihao -> 你好）",
+                      any(len(str(c.get("word"))) > 1 for c in cands[:3]),
+                      str([c.get("word") for c in cands[:3]]))
+
+        reset_composition()
+        invoke(keyboard, "pinyinInput", "nihao")
+        QTest.qWait(60)
+        invoke(keyboard, "commitCandidate", 0)
+        QTest.qWait(120)
+        checker.check("首候选提交后写入输入框",
+                      "你好" in str(home.property("urlText") or ""),
+                      f"urlText={home.property('urlText')}")
+        checker.check("提交后拼音串清空", str(keyboard.property("composition") or "") == "",
+                      f"composition={keyboard.property('composition')}")
+        checker.check("提交后候选也清空", not (to_python(keyboard.property("candidates")) or []))
+
+        reset_composition()
+        invoke(keyboard, "pinyinInput", "woxihuanni")
+        QTest.qWait(80)
+        cands = to_python(keyboard.property("candidates")) or []
+        words = [str(c.get("word")) for c in cands]
+        checker.check("整串拼音给出整句候选", "我喜欢你" in words, str(words[:3]))
+
+        reset_composition()
+        text_before = str(home.property("urlText") or "")
+        invoke(keyboard, "pinyinInput", "nihao")
+        QTest.qWait(60)
+        invoke(keyboard, "compositionBackspace")
+        QTest.qWait(60)
+        checker.check("退格只删拼音不删正文", str(keyboard.property("composition") or "") == "niha",
+                      f"composition={keyboard.property('composition')}")
+        checker.check("退格不动输入框内容", str(home.property("urlText") or "") == text_before,
+                      f"urlText={home.property('urlText')}")
+
+        reset_composition()
+        keyboard.setProperty("pageMode", 2)
+        QTest.qWait(80)
+        invoke(keyboard, "pinyinInput", "nihao")
+        QTest.qWait(80)
+        before_text = str(home.property("urlText") or "")
+        invoke(keyboard, "pressKey", {"label": "1", "weight": 1, "action": "", "text": "1"})
+        QTest.qWait(80)
+        checker.check("拼音页按数字键选第 1 个候选",
+                      str(home.property("urlText") or "") != before_text,
+                      f"urlText={home.property('urlText')}")
+
+        invoke(keyboard, "close")
+        QTest.qWait(80)
+        checker.check("关闭键盘", not bool(keyboard.property("open")))
+
+        if REAL_DICT is not None:
+            # 真实词典：整句拼音要能一次上屏多个字
+            def top(key, n=5):
+                rows = REAL_DICT.candidates(key, n)
+                return [row[0] for row in rows]
+
+            checker.check("真实词典：nihao 首选是「你好」", top("nihao")[:1] == ["你好"], str(top("nihao")))
+            checker.check("真实词典：整句拼音出整句候选",
+                          "我喜欢你" in top("woxihuanni", 20), str(top("woxihuanni", 8)))
+            checker.check("真实词典：长句拼音出整句候选",
+                          any(len(w) >= 4 for w in top("jintiantianqi", 20)),
+                          str(top("jintiantianqi", 8)))
+            checker.check("真实词典：hu 首选是精确匹配的单字（胡）",
+                          top("hu")[:1] == ["胡"], str(top("hu", 8)))
+            checker.check("真实词典：精确匹配排在补全前（renmin -> 人民）",
+                          top("renmin")[:1] == ["人民"], str(top("renmin", 8)))
 
     # 8) 网络播放（带 Cookie）
     invoke(win, "openNetwork", "https://example.com/a.m3u8", "SESSDATA=abc; bili_jct=def",

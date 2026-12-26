@@ -161,6 +161,9 @@ struct Options {
   bool screenshotExit = false;
   bool showVersion = false;
   bool showHelp = false;
+  QString pinyinKey;    // --pinyin <拼音串>：打印候选后退出（自检/CI 用）
+  QString pinyinDict;   // --pinyin-dict <文件>：覆盖词典路径
+  int pinyinLimit = 10;
 };
 
 Options parseOptions(int argc, char **argv) {
@@ -210,6 +213,12 @@ Options parseOptions(int argc, char **argv) {
     } else if (key == "--screenshot-exit") options.screenshotExit = true;
     else if (key == "--version" || key == "-v") options.showVersion = true;
     else if (key == "--help" || key == "-h") options.showHelp = true;
+    else if (key == "--pinyin") nextValue(options.pinyinKey);
+    else if (key == "--pinyin-dict") nextValue(options.pinyinDict);
+    else if (key == "--pinyin-limit") {
+      nextValue(value);
+      options.pinyinLimit = value.toInt();
+    }
   }
   return options;
 }
@@ -231,7 +240,9 @@ void printHelp() {
       << "  --screenshot <文件> 启动后抓取自身窗口为 PNG（排障/自动化验收）\n"
       << "  --screenshot-delay <毫秒>  截图延迟，默认 1500\n"
       << "  --screenshot-exit   截图后退出\n"
-      << "  --version / --help  版本与帮助\n";
+      << "  --version / --help  版本与帮助\n"
+      << "  --pinyin <拼音>     打印该拼音的候选词后退出（自检/CI 用）\n"
+      << "  --pinyin-dict <文件>  覆盖拼音词典路径\n";
 }
 
 }  // namespace
@@ -273,6 +284,34 @@ int main(int argc, char **argv) {
   if (options.showHelp) {
     printHelp();
     return 0;
+  }
+
+  // --pinyin：不开窗口，直接打印候选（CI / 排障用）
+  if (!options.pinyinKey.isEmpty()) {
+    PinyinDict dict;
+    QString dictPath = options.pinyinDict;
+    if (dictPath.isEmpty()) {
+      const QString exeDir = QCoreApplication::applicationDirPath();
+      const QStringList candidates = {
+          exeDir + "/share/pinyin.dict", exeDir + "/../share/pinyin.dict",
+          QDir::currentPath() + "/share/pinyin.dict"};
+      for (const QString &path : candidates) {
+        if (QFileInfo::exists(path)) { dictPath = path; break; }
+      }
+      if (dictPath.isEmpty()) dictPath = candidates.value(0);
+    }
+    if (!dict.load(dictPath)) {
+      QTextStream(stderr) << "pinyin: " << dict.error() << "\n";
+      return 4;
+    }
+    const QVariantList items = dict.candidates(options.pinyinKey, options.pinyinLimit);
+    QTextStream out(stdout);
+    for (const QVariant &item : items) {
+      const QVariantMap row = item.toMap();
+      out << row.value("word").toString() << "\t" << row.value("key").toString() << "\t"
+          << row.value("freq").toInt() << "\t" << row.value("source").toString() << "\n";
+    }
+    return items.isEmpty() ? 5 : 0;
   }
 
   const QString exeDir = QCoreApplication::applicationDirPath();
